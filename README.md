@@ -93,6 +93,7 @@ Everything is also in the Command Palette (`Ctrl+Shift+P`).
   - `WaitForChild` and `FindFirstChild`
   - constructors, table literals and loops
   - `setmetatable` classes, including `self`
+- **Generics and type functions:** generic aliases (`type Box<T> = { value: T }`) and generic functions get their type parameters filled in from the call. Luau **type functions** (`type function Name(T) … end`) are run by a built-in interpreter, so packages that build their types with them, such as Scribe, get real completions (`DataService.Server[player].Currency.Money.Increment(`).
 - **Roblox API completions** for:
   - globals and libraries (`math`, `string`, `table`, `task`…)
   - datatypes (`Vector3`, `CFrame`, `Color3`…)
@@ -301,6 +302,7 @@ src/
   js/luau-core.js        Luau lexer, error checks, symbols and formatter
   js/luau.js             Luau support in Monaco: highlighting, completions, hover
   js/luau-types.js       Luau type inference
+  js/luau-typefn.js      runs Luau type functions (interpreter + `types` library)
   js/luau-modules.js     cross-file module resolution through Rojo projects
   js/luau-imports.js     auto import of services and modules
   js/roblox-api.js       Roblox API data for completions and hover

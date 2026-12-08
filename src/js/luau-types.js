@@ -50,6 +50,58 @@
   }
   const unmod = (t) => (t && t.k === 'mod' ? t.t : t);
 
+  /** Replace generic parameter names (refs) with types: env Map(name -> type) */
+  function subst(t, env) {
+    if (!t || !env || !env.size) return t;
+    switch (t.k) {
+      case 'ref':
+        if (!t.args && env.has(t.name)) return env.get(t.name);
+        return t.args ? Object.assign({}, t, { args: t.args.map(a => subst(a, env)) }) : t;
+      case 'union': case 'inter': case 'tuple': return Object.assign({}, t, { types: t.types.map(x => subst(x, env)) });
+      case 'array': return { k: 'array', elem: subst(t.elem, env) };
+      case 'map': return { k: 'map', key: subst(t.key, env), value: subst(t.value, env) };
+      case 'fn': return Object.assign({}, t, { params: (t.params || []).map(p => Object.assign({}, p, { type: subst(p.type, env) })), ret: t.ret ? subst(t.ret, env) : t.ret });
+      case 'table': {
+        const fields = new Map();
+        for (const [k, f] of t.fields) fields.set(k, f.type ? Object.assign({}, f, { type: subst(f.type, env) }) : f);
+        const out = Object.assign({}, t, { fields });
+        if (t.indexer) out.indexer = { key: subst(t.indexer.key, env), value: subst(t.indexer.value, env) };
+        return out;
+      }
+      default: return t;
+    }
+  }
+  /** Short structural key of a type, for caching generic instantiations and type function results. */
+  let sigIds = 0;
+  function sigOf(t, d) {
+    d = d || 0;
+    if (!t) return '?';
+    if (d > 6) return '~';
+    switch (t.k) {
+      case 'mod': return 'm' + (t.an.__sid || (t.an.__sid = ++sigIds)) + ':' + sigOf(t.t, d + 1);
+      case 'lit-engine': return sigOf(t.t, d);
+      case 'prim': return t.name + (t.lit !== undefined ? '=' + t.lit : '');
+      case 'class': return 'c:' + t.name;
+      case 'ref': return 'r:' + t.name + (t.args ? '<' + t.args.map(a => sigOf(a, d + 1)).join(',') + '>' : '');
+      case 'union': case 'inter': case 'tuple': return t.k + '(' + t.types.map(x => sigOf(x, d + 1)).join(',') + ')';
+      case 'array': return '{' + sigOf(t.elem, d + 1) + '}';
+      case 'map': return '{[' + sigOf(t.key, d + 1) + ']:' + sigOf(t.value, d + 1) + '}';
+      case 'table': {
+        if (t.__sig) return t.__sig;
+        const parts = [];
+        for (const [k, f] of t.fields) parts.push(k + ':' + (f.type ? sigOf(f.type, d + 1) : f.expr != null ? '@' + f.expr : f.func ? 'fn' : '?'));
+        const s = 't' + (t.owner ? '#' + t.owner : '') + '{' + parts.join(',') + (t.indexer ? ',[' + sigOf(t.indexer.key, d + 1) + ']:' + sigOf(t.indexer.value, d + 1) : '') + '}';
+        if (t.fromTypeFn) t.__sig = s;
+        return s;
+      }
+      case 'object': return 'o:' + t.of;
+      case 'fn': return 'f' + (t.retLazy ? '@' + t.retLazy.start : '(' + (t.params || []).map(p => sigOf(p.type, d + 1)).join(',') + ')->' + sigOf(t.ret, d + 1));
+      case 'typeof': return 'typeof@' + t.start;
+      default: return t.k;
+    }
+  }
+  const unLit = (a) => (a && a.k === 'lit-engine' ? a.t : a);
+
   // =====================================================================
   // Type parser (Luau syntax, plus the TypeScript-ish syntax of the class database)
   // =====================================================================
@@ -117,7 +169,7 @@
     primary() {
       const x = this.peek();
       if (!x) return ANY;
-      if (x.t === 'str') { this.i++; return STR; }
+      if (x.t === 'str') { this.i++; return { k: 'prim', name: 'string', lit: x.v.replace(/^[`'"]|[`'"]$/g, '') }; }
       if (x.t === 'num') { this.i++; return NUM; }
       if (x.v === '(') {
         this.i++;
@@ -141,7 +193,7 @@
       if (x.t === 'kw') {
         this.i++;
         if (x.v === 'nil') return NIL;
-        if (x.v === 'true' || x.v === 'false') return BOOL;
+        if (x.v === 'true' || x.v === 'false') return { k: 'prim', name: 'boolean', lit: x.v === 'true' };
         if (x.v === 'function') return PRIMS.function;
         return ANY;
       }
@@ -182,7 +234,7 @@
       const fields = new Map();
       let indexer = null, arrayElem = null;
       while (this.peek() && !this.is('}')) {
-        if (this.peek().t === 'id' && (this.peek().v === 'read' || this.peek().v === 'write' || this.peek().v === 'readonly') && this.peek(1) && this.peek(1).t === 'id') this.i++;
+        if (this.peek().t === 'id' && (this.peek().v === 'read' || this.peek().v === 'write' || this.peek().v === 'readonly') && this.peek(1) && (this.peek(1).t === 'id' || this.peek(1).t === 'kw' || (this.peek(1).v === '[' && this.peek(1).t === 'op'))) this.i++;
         const a = this.peek();
         if (a.v === '[') {
           this.i++;
@@ -402,7 +454,7 @@
     if (!t) return 'any';
     switch (t.k) {
       case 'any': return 'any';
-      case 'prim': return t.name;
+      case 'prim': return t.lit !== undefined ? (typeof t.lit === 'string' ? JSON.stringify(t.lit) : String(t.lit)) : t.name;
       case 'class': return t.name;
       case 'ref': return t.name;
       case 'enumitem': return t.enum ? 'Enum.' + t.enum : 'EnumItem';
@@ -446,7 +498,8 @@
     this.ctx = ctx || null;      // { path, require(analysis, argStart, argEnd) } for cross-file requires
     this.toks = (tokens || CE.LuauCore.lex(src)).filter(t => t.t !== 'comment');
     this.decls = new Map();      // name -> [decl]
-    this.aliases = new Map();    // name -> {start}
+    this.aliases = new Map();    // name -> {start, pos, params: [{name, def}]}
+    this.typeFns = new Map();    // name -> {fnTok, pos}: `type function Name(...)`
     this.funcs = [];             // {start (function kw idx), bodyStart, bodyEnd, name, owner, method, params, retAt}
     this.tableMembers = new Map(); // tableName -> Map(field -> {expr, fn, method})
     this.selfFields = new Map();   // tableName -> Map(field -> {expr})
@@ -542,7 +595,12 @@
           name = parts.join('.');
           if (parts.length > 1) owner = parts.slice(0, -1).join('.');
         }
-        if (this.v(j) === '<') { let d = 0; do { if (this.v(j) === '<') d++; else if (this.v(j) === '>') d--; j++; } while (d > 0 && j < T.length); }
+        let generics = null;
+        if (this.v(j) === '<') {
+          generics = [];
+          let d = 0;
+          do { if (this.v(j) === '<') d++; else if (this.v(j) === '>') d--; else if (d === 1 && T[j].t === 'id' && (this.v(j - 1) === '<' || this.v(j - 1) === ',')) generics.push(T[j].v); j++; } while (d > 0 && j < T.length);
+        }
         if (this.v(j) !== '(') continue;
         const pClose = this.matchBracket(j);
         const params = [];
@@ -568,7 +626,7 @@
           while (a >= 0 && T[a].t === 'id') { parts.unshift(T[a].v); if (this.v(a - 1) === '.' || this.v(a - 1) === ':') a -= 2; else break; }
           if (parts.length) { anonName = parts.join('.'); if (parts.length > 1) owner = parts.slice(0, -1).join('.'); }
         }
-        const f = { start: i, bodyStart, bodyEnd, name: name || anonName, owner, method, params, retAt, isLocal };
+        const f = { start: i, bodyStart, bodyEnd, name: name || anonName, owner, method, params, retAt, isLocal, generics };
         this.funcs.push(f);
       }
       const scopeOf = (idx) => {
@@ -637,10 +695,27 @@
             while (T[k] && T[k].t === 'id') { const d = { name: T[k].v, pos: k, scope, ann: null }; k++; if (this.v(k) === ':') { d.ann = k + 1; k = this.typeEnd(k + 1); } vars.push(d); if (this.v(k) === ',') k++; else break; }
             if (this.v(k) === 'in') vars.forEach((d, n) => { d.iter = k + 1; d.iterIndex = n; this.addDecl(d); });
           }
+        } else if (t.t === 'id' && t.v === 'type' && T[i + 1] && T[i + 1].t === 'kw' && T[i + 1].v === 'function' && T[i + 2] && T[i + 2].t === 'id' && this.v(i - 1) !== '.') {
+          this.typeFns.set(T[i + 2].v, { fnTok: i + 1, pos: i });
         } else if (t.t === 'id' && t.v === 'type' && T[i + 1] && T[i + 1].t === 'id' && (this.v(i + 2) === '=' || this.v(i + 2) === '<')) {
           let k = i + 2;
-          if (this.v(k) === '<') { while (T[k] && this.v(k) !== '>') k++; k++; }
-          if (this.v(k) === '=') this.aliases.set(T[i + 1].v, { start: k + 1, pos: i });
+          let params = null;
+          if (this.v(k) === '<') {
+            // type Name<T, S = any, U... = ...> = ...
+            params = [];
+            k++;
+            while (T[k] && this.v(k) !== '>') {
+              if (T[k].t !== 'id') { k++; continue; }
+              const prm = { name: T[k].v, def: null };
+              k++;
+              if (this.v(k) === '...') k++;
+              if (this.v(k) === '=') { prm.def = k + 1; k = this.typeEnd(k + 1); }
+              params.push(prm);
+              if (this.v(k) === ',') k++;
+            }
+            k++;
+          }
+          if (this.v(k) === '=') this.aliases.set(T[i + 1].v, { start: k + 1, pos: i, params });
         } else if (t.t === 'id' && this.v(i + 1) === '.' && T[i + 2] && T[i + 2].t === 'id' && this.v(i + 3) === '=' && (this.v(i - 1) !== '.' && this.v(i - 1) !== ':')) {
           // X.field = expr   /   self.field = expr
           const owner = t.v, field = T[i + 2].v;
@@ -699,10 +774,15 @@
         const dot = t.name.indexOf('.');
         const d = this.lookup(t.name.slice(0, dot), this.toks.length);
         const mt = d ? this.declType(d, guard + 1) : null;
-        if (mt && mt.k === 'mod') return wrapMod(mt.an, mt.an.resolve({ k: 'ref', name: t.name.slice(dot + 1), args: t.args }, guard + 1));
+        if (mt && mt.k === 'mod') {
+          const args = t.args ? t.args.map(a => ({ k: 'lit-engine', t: wrapMod(this, this.resolve(unLit(a), guard + 1)) })) : t.args;
+          return wrapMod(mt.an, mt.an.resolve({ k: 'ref', name: t.name.slice(dot + 1), args }, guard + 1));
+        }
       }
+      if (t.k === 'lit-engine') return t.t;
       if (t.k === 'ref') {
         const al = this.aliases.get(t.name);
+        if (al && al.params && al.params.length) return this.instantiate(t, al, guard);
         if (al) {
           const key = 'alias:' + t.name;
           if (this.memo.has(key)) return this.memo.get(key) || ANY;
@@ -711,6 +791,13 @@
           const r = this.resolve(p.type(), guard + 1);
           this.memo.set(key, r);
           return r;
+        }
+        if (this.typeFns.has(t.name)) return this.runTypeFn(t, guard);
+        if ((t.name === 'index' || t.name === 'rawget') && t.args && t.args.length === 2) {
+          // built-in type function index<T, "Key">
+          const base = this.resolve(unLit(t.args[0]), guard + 1), key = this.resolve(unLit(t.args[1]), guard + 1);
+          if (key.k === 'prim' && typeof key.lit === 'string') return this.resolve(this.member(base, key.lit, '.', guard + 1), guard + 1);
+          return ANY;
         }
         if (isClass(t.name)) return cls(t.name);
         if (CE.RobloxAPI.datatypes[t.name]) return cls(t.name);
@@ -733,6 +820,92 @@
       return t;
     },
     parseTypeAt(idx) { return new TypeParser(this.toks, idx).type(); },
+
+    /** Generic alias with arguments: type Box<T, S = any> = { value: T } */
+    instantiate(t, al, guard) {
+      const args = t.args || [];
+      const key = 'alias:' + t.name + '<' + args.map(a => sigOf(a)).join(',') + '>';
+      if (this.memo.has(key)) return this.memo.get(key) || ANY;
+      this.memo.set(key, null);
+      const env = new Map();
+      al.params.forEach((p, i) => {
+        let a = unLit(args[i]);
+        if (!a && p.def != null) a = subst(this.parseTypeAt(p.def), env); // defaults can use earlier parameters
+        env.set(p.name, a || ANY);
+      });
+      let r = ANY;
+      try { r = this.resolve(subst(new TypeParser(this.toks, al.start).type(), env), guard + 1); } catch (e) { r = ANY; }
+      this.memo.set(key, r);
+      return r;
+    },
+
+    /** `type function Name(...)`: run it (luau-typefn.js) on the resolved arguments. */
+    runTypeFn(t, guard) {
+      const args = (t.args || []).map(a => this.resolve(unLit(a), guard + 1));
+      const key = 'tf:' + t.name + '<' + args.map(a => sigOf(a)).join(',') + '>';
+      if (this.memo.has(key)) return this.memo.get(key) || ANY;
+      this.memo.set(key, null);
+      let r = null;
+      try { r = CE.LuauTypeFn ? CE.LuauTypeFn.evaluate(this, t.name, args) : null; } catch (e) { r = null; }
+      this.memo.set(key, r || ANY);
+      return r || ANY;
+    },
+
+    /** Types of call arguments between [start, end), wrapped so other files can read them. */
+    argTypes(start, end, guard) {
+      const out = [];
+      let d = 0, s = start;
+      for (let k = start; k <= end; k++) {
+        const v = k < end ? this.v(k) : ',';
+        if (k < end && this.toks[k].t === 'kw' && v === 'function') { k = this.matchEnd(k); continue; }
+        if (v && OPEN[v]) d++;
+        else if (v && CLOSE[v]) d--;
+        else if (d === 0 && v === ',') { if (k > s) out.push(wrapMod(this, this.infer(s, k, guard))); s = k + 1; }
+      }
+      return out;
+    },
+
+    /** Bind a generic function's type parameters from the call's argument types. */
+    unify(raw, arg, env, gens, d) {
+      if (!raw || !arg || d > 8) return;
+      if (raw.k === 'ref' && !raw.args && gens.has(raw.name)) { if (!env.has(raw.name)) env.set(raw.name, arg); return; }
+      if (raw.k === 'ref' && this.aliases.has(raw.name)) {
+        const al = this.aliases.get(raw.name);
+        let body = new TypeParser(this.toks, al.start).type();
+        if (al.params && al.params.length) {
+          const aenv = new Map();
+          al.params.forEach((p, i) => { const a = raw.args && raw.args[i]; if (a) aenv.set(p.name, a); });
+          body = subst(body, aenv);
+        }
+        this.unify(body, arg, env, gens, d + 1);
+        return;
+      }
+      if (raw.k === 'union') { for (const x of raw.types) if (!(x.k === 'prim' && x.name === 'nil')) this.unify(x, arg, env, gens, d + 1); return; }
+      const an2 = arg.k === 'mod' ? arg.an : this;
+      let at = stripNil(an2.resolve(arg.k === 'mod' ? arg.t : arg));
+      if (at.k === 'mod') { this.unify(raw, at, env, gens, d + 1); return; }
+      if (raw.k === 'table' && (at.k === 'table' || at.k === 'object')) {
+        const fields = an2.fieldsOf(at);
+        for (const [name, rf] of raw.fields) {
+          const af = fields.get(name);
+          if (af && rf.type) this.unify(rf.type, wrapMod(an2, an2.fieldType(af)), env, gens, d + 1);
+        }
+        if (raw.indexer && at.indexer) {
+          this.unify(raw.indexer.key, wrapMod(an2, at.indexer.key), env, gens, d + 1);
+          this.unify(raw.indexer.value, wrapMod(an2, at.indexer.value), env, gens, d + 1);
+        }
+      } else if (raw.k === 'array' && at.k === 'array') this.unify(raw.elem, wrapMod(an2, at.elem), env, gens, d + 1);
+      else if (raw.k === 'map' && at.k === 'map') { this.unify(raw.key, wrapMod(an2, at.key), env, gens, d + 1); this.unify(raw.value, wrapMod(an2, at.value), env, gens, d + 1); }
+    },
+    genericReturn(f, args, guard) {
+      const gens = new Set(f.generics);
+      const env = new Map();
+      const params = f.params.filter(p => !(f.method && p.name === 'self'));
+      params.forEach((p, i) => { if (p.ann != null && args[i]) this.unify(this.parseTypeAt(p.ann), args[i], env, gens, 0); });
+      if (!env.size) return null;
+      for (const g of gens) if (!env.has(g)) env.set(g, ANY);
+      return this.resolve(subst(this.parseTypeAt(f.retAt), env), guard);
+    },
 
     declType(d, guard) {
       if (!d) return ANY;
@@ -764,11 +937,16 @@
       const params = f.params.filter(p => !(f.method && p.name === 'self')).map(p => ({ name: p.name, type: p.ann != null ? this.resolve(this.parseTypeAt(p.ann), guard) : ANY }));
       return { k: 'fn', params, retLazy: f, method: f.method, owner: f.owner };
     },
-    fnReturn(fnType, guard) {
-      if (fnType.k === 'mod') return wrapMod(fnType.an, fnType.an.fnReturn(fnType.t, guard));
+    fnReturn(fnType, guard, argsThunk) {
+      if (fnType.k === 'mod') return wrapMod(fnType.an, fnType.an.fnReturn(fnType.t, guard, argsThunk));
       if (fnType.ret) return this.resolve(fnType.ret, guard);
       const f = fnType.retLazy;
       if (!f) return ANY;
+      if (argsThunk && f.generics && f.generics.length && f.retAt != null) {
+        let g = null;
+        try { g = this.genericReturn(f, argsThunk(), guard); } catch (e) { g = null; }
+        if (g) return g;
+      }
       const key = 'ret:' + f.start;
       if (this.memo.has(key)) return this.memo.get(key) || ANY;
       this.memo.set(key, null);
@@ -1014,7 +1192,7 @@
         return e ? this.apiRet(e) : ANY;
       }
       const m = this.member(recv, name, ':', guard);
-      return this.callResult(m, guard);
+      return this.callResult(m, guard, () => this.argTypes(argStart, argEnd, guard));
     },
 
     call(fnT, pathName, argStart, argEnd, guard) {
@@ -1044,15 +1222,15 @@
         const e = CE.RobloxAPI.globals[fnT.name];
         return e ? this.apiRet(e) : ANY;
       }
-      return this.callResult(fnT, guard);
+      return this.callResult(fnT, guard, () => this.argTypes(argStart, argEnd, guard));
     },
 
-    callResult(m, guard) {
+    callResult(m, guard, argsThunk) {
       if (!m) return ANY;
       m = stripNil(m);
-      if (m.k === 'mod') return wrapMod(m.an, m.an.callResult(m.t, guard));
+      if (m.k === 'mod') return wrapMod(m.an, m.an.callResult(m.t, guard, argsThunk));
       if (m.k === 'fn') {
-        const r = this.fnReturn(m, guard);
+        const r = this.fnReturn(m, guard, argsThunk);
         return r.k === 'tuple' ? (r.types[0] || ANY) : r;
       }
       if (m.k === 'member') {
@@ -1178,6 +1356,7 @@
     exportedTypes() {
       const out = [];
       for (const [name, al] of this.aliases) if (this.v(al.pos - 1) === 'export') out.push(name);
+      for (const [name, tf] of this.typeFns) if (this.v(tf.pos - 1) === 'export') out.push(name);
       return out;
     },
 

@@ -277,7 +277,7 @@ return ${d.module}
       add(p.private !== true, p.private === true ? 'private = true — Wally refuses to publish private packages' : 'Not private');
       const pj = await readFileText('default.project.json');
       let pjOk = false;
-      if (pj != null) { try { const j = JSON.parse(pj); pjOk = !!(j.tree && (j.tree.$path || Object.keys(j.tree).some(k => !k.startsWith('$')))); } catch (e) { /* bad json */ } }
+      if (pj != null) { try { const j = CE.parseJsonc ? CE.parseJsonc(pj) : JSON.parse(pj); pjOk = !!(j.tree && (j.tree.$path || Object.keys(j.tree).some(k => !k.startsWith('$')))); } catch (e) { /* bad json */ } }
       add(pjOk, pjOk ? 'default.project.json maps the package' : 'default.project.json is missing or has no tree — Wally packages need one ({"tree": {"$path": "src"}})');
       add(!!p.description, p.description ? 'Description' : 'No description (shown on wally.run)', 'warn');
       add(!!p.license, p.license ? `License ${p.license}` : 'No license', 'warn');

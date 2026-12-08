@@ -2266,9 +2266,15 @@
     } catch (e) { if (e && e.name !== 'AbortError') toast('Could not open file: ' + esc(e.message || e), 'error'); }
   }
 
+  /** JSON with comments and trailing commas (tsconfig.json, Rojo project files, .luaurc) -> plain JSON */
   function stripJsonc(text) {
-    return text.replace(/^﻿/, '').replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s || '').replace(/,(\s*[}\]])/g, '$1');
+    const STR = /("(?:[^"\\\n]|\\.)*")/.source;
+    return String(text == null ? '' : text).replace(/^﻿/, '')
+      .replace(new RegExp(STR + '|\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/', 'g'), (m, s) => s || '')
+      .replace(new RegExp(STR + '|,(?=\\s*[}\\]])', 'g'), (m, s) => s || '');
   }
+  CE.stripJsonc = stripJsonc;
+  CE.parseJsonc = (text) => JSON.parse(stripJsonc(text));
 
   let detectToken = 0;
   async function detectProject(manual) {

@@ -100,7 +100,8 @@
       const node = await CE.app.Tree.resolve(projectFile);
       if (!node) return null;
       const text = await CE.fs.readFile(node);
-      try { return JSON.parse(text); } catch (e) { return null; }
+      // Rojo accepts comments and trailing commas, so we do too
+      try { return CE.parseJsonc ? CE.parseJsonc(text) : JSON.parse(text); } catch (e) { return null; }
     });
   }
   /** Nested Rojo project in a folder (Wally packages): its tree.$path, relative to the folder. */
@@ -159,11 +160,11 @@
     return names[0] || null;
   }
   /**
-   * Folder of the Rojo project a file belongs to: the nearest folder above it with a project file
-   * (package folders don't count). '' = the opened folder. undefined while loading.
+   * Nearest folder above a file with a Rojo project file (package folders don't count).
+   * '' = the opened folder, null = none, undefined while loading.
    */
-  function projectDirFor(file) {
-    if (file == null) return '';
+  function nearestProject(file) {
+    if (file == null) return null;
     const segs = dirname(norm(file)).split('/').filter(Boolean);
     const cut = segs.findIndex(x => NOT_PROJECT_HOME.test(x));
     if (cut >= 0) segs.length = cut;
@@ -173,7 +174,43 @@
       if (d === undefined) return undefined;
       if (projectFileIn(d)) return p;
     }
-    return '';
+    return null;
+  }
+  /** The only Rojo project in the opened folder or up to two folders down (e.g. MyGame/default.project.json). */
+  const SKIP_SEARCH = /^(node_modules|dist|out|build|bin|obj|(Server|Dev)?Packages|roblox_packages|roblox_server_packages)$/;
+  function onlyProject() {
+    const root = dir('');
+    if (root === undefined) return undefined;
+    if (!root) return null;
+    if (projectFileIn(root)) return '';
+    const found = [];
+    let loading = false;
+    const scan = (base, d, depth) => {
+      for (const [name, kind] of d) {
+        if (kind !== 'directory' || name.startsWith('.') || SKIP_SEARCH.test(name)) continue;
+        const path = join(base, name);
+        const sub = dir(path);
+        if (sub === undefined) { loading = true; continue; }
+        if (!sub) continue;
+        if (projectFileIn(sub)) found.push(path);
+        else if (depth < 2) scan(path, sub, depth + 1);
+      }
+    };
+    scan('', root, 1);
+    if (loading) return undefined;
+    return found.length === 1 ? found[0] : null;
+  }
+  /**
+   * Folder of the Rojo project a file belongs to. Files outside any project (or unsaved tabs)
+   * use the opened folder's only project, if there is exactly one. undefined while loading.
+   */
+  function projectDirFor(file) {
+    const n = nearestProject(file);
+    if (n === undefined) return undefined;
+    if (n !== null) return n;
+    const only = onlyProject();
+    if (only === undefined) return undefined;
+    return only || '';
   }
   M.projectDirFor = projectDirFor;
   function rootTree(base) {
@@ -209,9 +246,9 @@
   }
 
   /** Instance path (array of names from game, or ['@fs', ...]) -> location { path, kind }. proj = project folder. */
-  function instToEntry(inst, proj) {
+  function instToEntry(inst, proj, fsBase) {
     proj = proj || '';
-    if (inst[0] === '@fs') return walk({ path: proj, kind: 'directory' }, inst.slice(1));
+    if (inst[0] === '@fs') return walk({ path: fsBase || '', kind: 'directory' }, inst.slice(1));
     inst = fromRuntime(inst);
     const tree = rootTree(proj);
     if (tree === undefined) return undefined;
@@ -236,8 +273,9 @@
 
   /** File path -> instance path of the script (or ['@fs', ...] when the project doesn't map it) */
   function fileToInst(file) {
-    const proj = projectDirFor(file);
+    let proj = nearestProject(file);
     if (proj === undefined) return undefined;
+    proj = proj || '';
     let p = norm(file).replace(/(\.server|\.client)?\.luau?$/, '');
     if (/(^|\/)init$/.test(p)) p = dirname(p);
     if (proj) p = p === proj ? '' : p.slice(proj.length + 1); // paths in the project file are relative to it
@@ -295,7 +333,7 @@
       const text = fileText(join(p, '.luaurc'));
       if (text === undefined) return undefined;
       let al = null;
-      try { al = JSON.parse(String(text || '{}').replace(/\/\/[^\n]*/g, '')).aliases || null; } catch (e) { al = null; }
+      try { al = (CE.parseJsonc ? CE.parseJsonc(String(text || '{}')) : JSON.parse(String(text || '{}'))).aliases || null; } catch (e) { al = null; }
       if (al) return { aliases: al, dir: p };
     }
     return { aliases: {}, dir: '' };
@@ -336,6 +374,8 @@
     if (ref.str != null) return fromFile != null ? stringRequire(ref.str, fromFile) : null;
     const proj = projectDirFor(fromFile);
     if (proj === undefined) return undefined;
+    const fsBase = nearestProject(fromFile);
+    if (fsBase === undefined) return undefined;
     let inst;
     if (ref.root === 'script') {
       if (fromFile == null) return null;
@@ -344,7 +384,7 @@
       inst = applyParts(self, ref.parts);
     } else inst = applyParts([], ref.parts);
     if (!inst) return null;
-    const entry = instToEntry(inst, proj);
+    const entry = instToEntry(inst, proj, fsBase || '');
     if (!entry) return entry;
     return moduleFile(entry);
   }
@@ -356,6 +396,8 @@
     if (!ref || ref.str != null) return null;
     const proj = projectDirFor(fromFile);
     if (proj === undefined) return undefined;
+    const fsBase = nearestProject(fromFile);
+    if (fsBase === undefined) return undefined;
     let inst;
     if (ref.root === 'script') { const self = fromFile != null ? fileToInst(fromFile) : null; if (!self) return self; inst = applyParts(self, ref.parts); }
     else inst = applyParts([], ref.parts);
@@ -370,7 +412,7 @@
       for (const n of inst) { if (node[n] && typeof node[n] === 'object') node = node[n]; else { ok = false; break; } }
       if (ok) for (const k of Object.keys(node)) if (!k.startsWith('$')) names.set(k, 'folder');
     }
-    let entry = instToEntry(inst, proj);
+    let entry = instToEntry(inst, proj, fsBase || '');
     if (entry === undefined) return undefined;
     entry = entry && enter(entry);
     if (entry === undefined) return undefined;

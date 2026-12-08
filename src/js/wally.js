@@ -992,7 +992,7 @@
     const doc = Array.from(CE.app.docs.values()).find(x => x.path === 'default.project.json' && x.model);
     const text = doc ? doc.model.getValue() : await CE.fs.readFile(node);
     let proj;
-    try { proj = JSON.parse(text); } catch (e) { throw new Error('it is not valid JSON'); }
+    try { proj = CE.parseJsonc ? CE.parseJsonc(text) : JSON.parse(text); } catch (e) { throw new Error('it is not valid JSON'); }
     if (!proj || typeof proj.tree !== 'object') return [];
     const tree = proj.tree;
     const norm = (p) => String(p).replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');

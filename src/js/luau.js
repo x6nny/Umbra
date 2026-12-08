@@ -428,8 +428,14 @@
                   }
                   const t = ta.infer(start, k);
                   let mems = ta.membersOf(t, tk.v);
-                  // a require() we couldn't follow: don't guess (the old fallback listed Part members)
-                  if (t && t.unresolvedRequire && !(kids && kids.length)) return { suggestions: [] };
+                  // a module's value we can't type (unresolved require, or a type too complex to evaluate):
+                  // show nothing rather than the old name-based guess (which listed Part members)
+                  if (!(kids && kids.length) && !(mems && mems.length)) {
+                    const root = ta.toks[start];
+                    const decl = root && root.t === 'id' ? ta.lookup(root.v, start) : null;
+                    const fromRequire = decl && decl.expr != null && ta.v(decl.expr) === 'require';
+                    if ((t && (t.unresolvedRequire || t.k === 'mod')) || fromRequire) return { suggestions: [] };
+                  }
                   if (kids && kids.length) {
                     if (!mems) mems = ta.membersOf({ k: 'class', name: 'Instance' }, '.') || [];
                     const names = new Set(kids.map(c => c.name));

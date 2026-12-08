@@ -649,44 +649,7 @@
       }
     });
 
-    // ---------------- Color3 swatches ----------------
-    const COLOR_RE = /Color3\.(fromRGB|new|fromHex)\(\s*([^)]*?)\s*\)/g;
-    monaco.languages.registerColorProvider('luau', {
-      provideDocumentColors(model) {
-        const res = [];
-        const text = model.getValue();
-        let m;
-        COLOR_RE.lastIndex = 0;
-        while ((m = COLOR_RE.exec(text))) {
-          let r, g, b;
-          const args = m[2];
-          if (m[1] === 'fromHex') {
-            const hm = /^["']#?([0-9a-fA-F]{6})["']$/.exec(args);
-            if (!hm) continue;
-            r = parseInt(hm[1].slice(0, 2), 16) / 255; g = parseInt(hm[1].slice(2, 4), 16) / 255; b = parseInt(hm[1].slice(4, 6), 16) / 255;
-          } else {
-            const nums = args.split(',').map(s => s.trim());
-            if (nums.length !== 3 || !nums.every(s => /^-?\d*\.?\d+$/.test(s))) continue;
-            const div = m[1] === 'fromRGB' ? 255 : 1;
-            [r, g, b] = nums.map(n => Math.min(1, Math.max(0, parseFloat(n) / div)));
-          }
-          const start = model.getPositionAt(m.index), end = model.getPositionAt(m.index + m[0].length);
-          res.push({ color: { red: r, green: g, blue: b, alpha: 1 }, range: new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column) });
-        }
-        return res;
-      },
-      provideColorPresentations(model, info) {
-        const c = info.color;
-        const R = Math.round(c.red * 255), G = Math.round(c.green * 255), B = Math.round(c.blue * 255);
-        const orig = model.getValueInRange(info.range);
-        const hex = '#' + [R, G, B].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
-        const rgb = `Color3.fromRGB(${R}, ${G}, ${B})`;
-        const nw = `Color3.new(${+c.red.toFixed(3)}, ${+c.green.toFixed(3)}, ${+c.blue.toFixed(3)})`;
-        const hx = `Color3.fromHex("${hex}")`;
-        const order = orig.includes('fromHex') ? [hx, rgb, nw] : orig.includes('.new') ? [nw, rgb, hx] : [rgb, hx, nw];
-        return order.map(label => ({ label }));
-      }
-    });
+    // Color3 swatches and their picker: src/js/colorpicker.js
 
     // ---------------- symbols / formatting ----------------
     const SK = monaco.languages.SymbolKind;

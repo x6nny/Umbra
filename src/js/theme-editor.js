@@ -196,8 +196,8 @@
         ${isPreset ? '' : '<button class="btn danger" data-act="delete">Delete</button>'}
       </div>
       <div class="te-section"><h3>Quick start</h3>
-        <div class="te-row" data-key="__accent"><label>Accent color <span style="color:var(--muted);font-size:12px">(focus, active tab, selection)</span></label><input type="color" value="${full.ui.accent.slice(0, 7)}" data-quick="accent"><span></span></div>
-        <div class="te-row"><label>Background tint <span style="color:var(--muted);font-size:12px">(editor + side bars)</span></label><input type="color" value="${full.ui.editor.slice(0, 7)}" data-quick="background"><span></span></div>
+        <div class="te-row" data-key="__accent"><label>Accent color <span style="color:var(--muted);font-size:12px">(focus, active tab, selection)</span></label><button class="cp-swatch" data-quick="accent" style="--c:${full.ui.accent.slice(0, 7)}" title="Pick the accent color"></button><span></span></div>
+        <div class="te-row"><label>Background tint <span style="color:var(--muted);font-size:12px">(editor + side bars)</span></label><button class="cp-swatch" data-quick="background" style="--c:${full.ui.editor.slice(0, 7)}" title="Pick the background tint"></button><span></span></div>
       </div>`;
 
     html += `<div class="te-section"><h3>Syntax colors</h3>`;
@@ -206,7 +206,7 @@
       const v = full.syntax[key];
       html += `<div class="te-row" data-key="syntax.${key}">
         <label>${esc(label)}<span class="sample" style="color:${v};${/italic/.test(st) ? 'font-style:italic;' : ''}${/bold/.test(st) ? 'font-weight:700;' : ''}">${esc(sample)}</span></label>
-        <div style="display:flex;gap:6px;align-items:center"><span class="styles"><button data-style="bold" data-sk="${key}" class="${/bold/.test(st) ? 'on' : ''}" title="Bold"><b>B</b></button><button data-style="italic" data-sk="${key}" class="${/italic/.test(st) ? 'on' : ''}" title="Italic"><i>I</i></button></span><input type="color" value="${(CE.color.normalizeHex(v) || '#000000').slice(0, 7)}" data-k="syntax.${key}"></div>
+        <div style="display:flex;gap:6px;align-items:center"><span class="styles"><button data-style="bold" data-sk="${key}" class="${/bold/.test(st) ? 'on' : ''}" title="Bold"><b>B</b></button><button data-style="italic" data-sk="${key}" class="${/italic/.test(st) ? 'on' : ''}" title="Italic"><i>I</i></button></span><button class="cp-swatch" data-k="syntax.${key}" style="--c:${CE.color.normalizeHex(v) || '#000000'}" title="Pick a color"></button></div>
         <input class="field hex" value="${CE.color.normalizeHex(v) || ''}" data-k="syntax.${key}" spellcheck="false">
       </div>`;
     }
@@ -217,7 +217,7 @@
         const v = full.ui[key];
         html += `<div class="te-row" data-key="ui.${key}">
           <label>${esc(label)}</label>
-          <input type="color" value="${(CE.color.normalizeHex(v) || '#000000').slice(0, 7)}" data-k="ui.${key}">
+          <button class="cp-swatch" data-k="ui.${key}" style="--c:${CE.color.normalizeHex(v) || '#000000'}" title="Pick a color"></button>
           <input class="field hex" value="${CE.color.normalizeHex(v) || ''}" data-k="ui.${key}" spellcheck="false" title="#RRGGBB or #RRGGBBAA (with transparency)">
         </div>`;
       }
@@ -243,17 +243,28 @@
       setTimeout(renderList, 450);
     };
     el.querySelector('#te-type').onchange = (e) => change(t => { t.type = e.target.value; });
-    el.querySelectorAll('input[type=color][data-k]').forEach(inp => {
-      inp.addEventListener('input', () => {
-        const k = inp.dataset.k;
-        const hexField = el.querySelector(`input.hex[data-k="${k}"]`);
-        const old = CE.color.normalizeHex(hexField.value) || '';
-        const alphaPart = old.length === 9 ? old.slice(7) : '';
-        const v = inp.value.toUpperCase() + alphaPart;
-        hexField.value = v;
-        change(t => setByPath(t, k, v));
-        updateSample(el, k, v);
-      });
+    // swatches open Umbra's color picker; elements are looked up each time because editing a
+    // preset makes a copy and re-renders this panel while the picker is open
+    const swatchFor = (k) => el.querySelector(`.cp-swatch[data-k="${k}"]`);
+    const hexFor = (k) => el.querySelector(`input.hex[data-k="${k}"]`);
+    el.querySelectorAll('.cp-swatch[data-k]').forEach(btn => {
+      btn.onclick = () => {
+        const k = btn.dataset.k;
+        const label = (btn.closest('.te-row').querySelector('label') || {}).firstChild;
+        CE.ColorPicker.open({
+          anchor: btn,
+          color: CE.color.normalizeHex(hexFor(k).value) || '#000000',
+          alpha: true,
+          title: label && label.textContent ? label.textContent.trim() : '',
+          onInput: (v) => {
+            const hf = hexFor(k), sw = swatchFor(k);
+            if (hf) { hf.value = v; hf.style.borderColor = ''; }
+            if (sw) sw.style.setProperty('--c', v);
+            change(t => setByPath(t, k, v));
+            updateSample(el, k, v);
+          }
+        });
+      };
     });
     el.querySelectorAll('input.hex[data-k]').forEach(inp => {
       inp.addEventListener('change', () => {
@@ -262,8 +273,8 @@
         if (!v) { inp.style.borderColor = '#f14c4c'; return; }
         inp.style.borderColor = '';
         inp.value = v;
-        const picker = el.querySelector(`input[type=color][data-k="${k}"]`);
-        if (picker) picker.value = v.slice(0, 7);
+        const sw = swatchFor(k);
+        if (sw) sw.style.setProperty('--c', v);
         change(t => setByPath(t, k, v));
         updateSample(el, k, v);
       });
@@ -278,16 +289,26 @@
       }, true);
     });
     const qa = el.querySelector('[data-quick=accent]');
-    qa.addEventListener('input', () => change(t => {
-      t.ui.accent = qa.value.toUpperCase();
+    const quick = (btn, apply) => {
+      btn.onclick = () => {
+        const sw = () => el.querySelector(`[data-quick="${btn.dataset.quick}"]`);
+        CE.ColorPicker.open({
+          anchor: btn, alpha: false,
+          color: getComputedStyle(btn).getPropertyValue('--c').trim() || '#000000',
+          title: btn.dataset.quick === 'accent' ? 'Accent color' : 'Background tint',
+          onInput: (v) => { const b = sw(); if (b) b.style.setProperty('--c', v); apply(v.toUpperCase()); },
+          onChange: () => renderMain()
+        });
+      };
+    };
+    quick(qa, (v) => change(t => {
+      t.ui.accent = v;
       t.ui.listActive = CE.color.mix(t.ui.accent, t.ui.sideBar || t.ui.editor, 0.35);
       t.ui.selection = CE.color.alpha(t.ui.accent, 0.35);
       if (t.ui.statusBar && CE.color.luminance(t.ui.statusBar) > 0 && t.ui.statusBar !== t.ui.sideBar && t.ui.statusBar !== t.ui.activityBar) t.ui.statusBar = t.ui.accent;
     }));
-    qa.addEventListener('change', () => renderMain());
     const qb = el.querySelector('[data-quick=background]');
-    qb.addEventListener('input', () => change(t => {
-      const bg = qb.value.toUpperCase();
+    quick(qb, (bg) => change(t => {
       const dark = CE.color.luminance(bg) < 0.5;
       const shade = (amt) => CE.color.mix(dark ? '#000000' : '#FFFFFF', bg, amt);
       t.type = dark ? 'dark' : 'light';
@@ -298,7 +319,6 @@
       delete t.ui.lineHighlight; delete t.ui.listHover; delete t.ui.widget; delete t.ui.input; delete t.ui.border; delete t.ui.indentGuide; delete t.ui.lineNumber;
       if (!t.ui.statusBar || t.ui.statusBar === t.ui.sideBar) t.ui.statusBar = t.ui.sideBar;
     }));
-    qb.addEventListener('change', () => renderMain());
 
     el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => action(b.dataset.act));
   }

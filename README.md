@@ -104,7 +104,7 @@ Everything is also in the Command Palette (`Ctrl+Shift+P`).
 - **Hover docs and parameter hints**, go to definition (`F12`), peek (`Alt+F12`), find references (`Shift+F12`) and rename symbol.
 - **Live error checks** for missing or extra `end`, unclosed brackets and unfinished strings.
 - **Format Document** (`Shift+Alt+F`) re-indents your code.
-- **Color swatches** and a color picker on `Color3.fromRGB`, `Color3.new` and `Color3.fromHex`.
+- **Color swatches** on `Color3.fromRGB`, `Color3.new` and `Color3.fromHex` (also in roblox-ts). Click one to open Umbra's color picker. The code updates live in the same form, Escape cancels, and a single undo reverts it.
 - **Snippets:** `class`, `module`, `datastore`, `leaderstats`, `remote`, `tween`, `raycast`, `debounce`, `playeradded` and more.
 
 ### Requiring modules and auto import
@@ -212,6 +212,7 @@ Settings → AI (MCP) has copy-paste setup for each app. The server only listens
   - Catppuccin Mocha, Nord, Solarized Dark, Gruvbox Dark, Night Owl, Synthwave '84
 - **Theme Editor:**
   - change every workbench and syntax color, with bold and italic, and preview live
+  - Umbra's own **color picker**, styled by your theme: a saturation/brightness square, hue and transparency sliders, HEX / RGB / HSL fields, theme and recent colors, and an eyedropper that picks any color on screen
   - quick accent and background tints
   - duplicate, export and import themes as JSON
   - import VS Code color themes too
@@ -340,6 +341,7 @@ src/
   js/mcp.js              tools the MCP server calls into
   js/themes.js           preset themes and theme engine
   js/theme-editor.js     Theme Editor
+  js/colorpicker.js      color picker, and the Color3 swatches in code
   icon.png               window icon
 
 electron/

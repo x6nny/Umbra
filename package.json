@@ -1,0 +1,76 @@
+{
+  "name": "umbra",
+  "productName": "Umbra",
+  "version": "1.0.0",
+  "description": "Umbra — a VS Code-style code editor for Luau and roblox-ts with a theme editor.",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --win dir --x64 --publish never",
+    "installer": "node build/make-installer.js",
+    "dist": "npm run pack && npm run installer",
+    "dist:nsis": "electron-builder --win nsis --x64 --prepackaged dist/win-unpacked --publish never"
+  },
+  "dependencies": {
+    "monaco-editor": "0.52.2"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "rcedit": "^4.0.1"
+  },
+  "author": "Umbra",
+  "build": {
+    "appId": "com.umbra.editor",
+    "productName": "Umbra",
+    "copyright": "Copyright © 2026",
+    "asar": false,
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "index.html",
+      "package.json",
+      "electron/**/*",
+      "src/**/*",
+      "!node_modules/monaco-editor/esm/**/*",
+      "!node_modules/monaco-editor/dev/**/*",
+      "!node_modules/monaco-editor/min-maps/**/*",
+      "!node_modules/monaco-editor/monaco.d.ts",
+      "!**/*.map"
+    ],
+    "afterPack": "build/after-pack.js",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Umbra",
+      "uninstallDisplayName": "Umbra",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "include": "build/installer.nsh",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Umbra-Setup-${version}.exe"
+    }
+  }
+}

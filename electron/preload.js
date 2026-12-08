@@ -1,0 +1,70 @@
+/*
+ * Bridge between the editor page and the desktop app (Electron).
+ */
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+function call(channel) {
+  return async (...args) => {
+    const r = await ipcRenderer.invoke(channel, ...args);
+    if (!r || !r.ok) throw new Error(r ? r.error : 'Unknown error');
+    return r.value;
+  };
+}
+
+contextBridge.exposeInMainWorld('nativeFS', {
+  pickFolder: call('fs:pickFolder'),
+  allow: call('fs:allow'),
+  stat: call('fs:stat'),
+  readDir: call('fs:readDir'),
+  readFile: call('fs:readFile'),
+  readFileBase64: call('fs:readFileBase64'),
+  writeFile: call('fs:writeFile'),
+  createFile: call('fs:createFile'),
+  createDir: call('fs:createDir'),
+  trash: call('fs:trash'),
+  rename: call('fs:rename'),
+  exists: call('fs:exists'),
+  saveAs: call('fs:saveAs'),
+  openFile: call('fs:openFile')
+});
+
+contextBridge.exposeInMainWorld('nativeApp', {
+  platform: process.platform,
+  setTitleBarOverlay: (o) => ipcRenderer.send('win:overlay', o),
+  toggleDevTools: () => ipcRenderer.send('win:devtools'),
+  setMaterial: (m) => ipcRenderer.send('win:material', m),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch (e) { return null; } },
+  takeOpenPath: () => ipcRenderer.invoke('app:takeOpenPath'),
+  onOpenPath: (cb) => ipcRenderer.on('app:openPath', (_e, p) => cb(p)),
+  info: () => ipcRenderer.invoke('app:info')
+});
+
+contextBridge.exposeInMainWorld('nativeRojo', {
+  find: call('rojo:find'),
+  install: call('rojo:install'),
+  run: call('rojo:run'),
+  exec: call('rojo:exec'),
+  kill: call('rojo:kill'),
+  pickBinary: call('rojo:pickBinary'),
+  saveDialog: call('rojo:saveDialog'),
+  onOutput: (cb) => ipcRenderer.on('rojo:output', (_e, d) => cb(d)),
+  onExit: (cb) => ipcRenderer.on('rojo:exit', (_e, d) => cb(d)),
+  onInstallProgress: (cb) => ipcRenderer.on('rojo:install-progress', (_e, d) => cb(d)),
+  wallyHistory: call('wally:history'),
+  pesdeIndex: call('pesde:index')
+});
+
+contextBridge.exposeInMainWorld('nativeGit', {
+  run: call('git:run'),
+  pickFolder: call('git:pickFolder'),
+  onProgress: (cb) => ipcRenderer.on('git:progress', (_e, d) => cb(d))
+});
+
+contextBridge.exposeInMainWorld('nativeMCP', {
+  info: call('mcp:info'),
+  configure: call('mcp:configure'),
+  regenerateToken: call('mcp:regenerateToken'),
+  onCall: (cb) => ipcRenderer.on('mcp:call', (_e, msg) => cb(msg)),
+  reply: (msg) => ipcRenderer.send('mcp:result', msg),
+  onActivity: (cb) => ipcRenderer.on('mcp:activity', (_e, a) => cb(a))
+});

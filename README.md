@@ -1,0 +1,369 @@
+<p align="center">
+  <img src="build/icon.png" width="112" alt="Umbra icon">
+</p>
+
+<h1 align="center">Umbra</h1>
+
+<p align="center">
+  <b>A VS Code–style code editor made for Roblox development.</b><br>
+  Luau and roblox-ts IntelliSense · Rojo · Wally &amp; pesde · Git · AI tools over MCP · themes
+</p>
+
+---
+
+Umbra is a desktop code editor for Windows built for writing Roblox games outside of Roblox Studio. It runs on **Monaco**, the same editor engine as VS Code, so editing, shortcuts and multi-cursor work the way you'd expect. On top of that it adds Roblox-specific tooling:
+
+- **Luau IntelliSense** that understands your types and your Rojo project, so `require` paths and `game:GetService` calls are followed across files.
+- **Rojo**, **Wally** and **pesde** built in. You don't need a terminal to sync to Studio, install packages or publish your own.
+- **Git** source control with diffs, branches and change markers.
+- An **MCP server** so AI apps like Claude can read and edit your project and check errors.
+- A full **theme editor**, 16 preset themes and a frosted-glass look.
+
+> Umbra was called **Code Editor** before. See [Coming from Code Editor](#coming-from-code-editor) if you used it under that name.
+
+## Contents
+
+- [Getting started](#getting-started)
+- [A quick tour](#a-quick-tour)
+- [Features](#features)
+  - [Editor](#editor)
+  - [Luau](#luau)
+  - [Requiring modules and auto import](#requiring-modules-and-auto-import)
+  - [roblox-ts](#roblox-ts)
+  - [Rojo](#rojo)
+  - [Packages: Wally and pesde](#packages-wally-and-pesde)
+  - [Making and publishing your own packages](#making-and-publishing-your-own-packages)
+  - [Git / Source Control](#git--source-control)
+  - [AI apps (MCP)](#ai-apps-mcp)
+  - [Themes and appearance](#themes-and-appearance)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Settings](#settings)
+- [Building the installer](#building-the-installer)
+- [Project structure](#project-structure)
+- [Troubleshooting](#troubleshooting)
+- [Coming from Code Editor](#coming-from-code-editor)
+- [Built with](#built-with)
+
+---
+
+## Getting started
+
+There are three ways to run Umbra.
+
+| | How | Needs |
+| --- | --- | --- |
+| **Installed app** (recommended) | Run `Umbra-Setup-<version>.exe` (see [Building the installer](#building-the-installer)) | Windows 10 or 11. No admin rights. |
+| **From this folder** | Double-click **`Start Umbra.bat`** | [Node.js LTS](https://nodejs.org). The first run downloads the app (1–2 minutes); after that it starts instantly and works offline. |
+| **In the browser** | Double-click **`Open in Browser.bat`** (opens Chrome or Edge) | Internet the first time, to load Monaco. Rojo, Git, package installs and MCP need the desktop app. |
+
+**Optional tools** that Umbra uses when they're available:
+
+- [Git](https://git-scm.com/downloads) for Source Control and for faster package indexes.
+- Rojo, Wally and pesde. Umbra finds them through Rokit, Aftman, Foreman or your PATH, and can download any of them with one click.
+- Node.js and `npm install` in a roblox-ts project, for the real `@rbxts` typings.
+
+## A quick tour
+
+1. **Open a project:** *File → Open Folder* (`Ctrl+K Ctrl+O`), or right-click a folder in Explorer and pick **Open with Umbra**.
+2. **Pick a theme:** `Ctrl+K Ctrl+T`, then use the arrow keys to preview. **Umbra** matches the app icon and installer.
+3. **Connect to Studio:** open the **Rojo** panel (sync icon in the left bar), click **Start**, then in Roblox Studio choose *Plugins → Rojo → Connect*.
+4. **Add packages:** open the **Packages** panel (box icon), search Wally or pesde, click **Add**, then **Run install**.
+5. **Commit:** open **Source Control** (`Ctrl+Shift+G`), write a message, press `Ctrl+Enter`.
+
+Everything is also in the Command Palette (`Ctrl+Shift+P`).
+
+---
+
+## Features
+
+### Editor
+
+- **Explorer** with Roblox-aware file icons (Script, LocalScript and ModuleScript from Rojo file names). Create, rename (`F2`) and delete files; in the desktop app, deletes go to the Recycle Bin.
+- **Tabs** with unsaved-change dots, drag to reorder, middle-click to close, reopen closed tabs, and your open tabs restored next time.
+- **Quick Open** (`Ctrl+P`), **Command Palette** (`Ctrl+Shift+P`), **Go to Line** (`Ctrl+G`) and **Go to Symbol** (`Ctrl+Shift+O`).
+- **Search and replace across files** (`Ctrl+Shift+F`), with match case, whole word and regex.
+- **Outline view**, **Problems panel** (`Ctrl+Shift+M`), breadcrumbs, minimap, sticky scroll, bracket-pair colors, multi-cursor and code folding.
+- **Settings page** (`Ctrl+,`) with auto save, format on save, fonts, ligatures, tab size and more.
+
+### Luau
+
+- **Full syntax highlighting:** type annotations, `::` casts, string interpolation (`` `{x}` ``), compound assignment, and long strings and comments.
+- **Type-aware IntelliSense.** Umbra reads type annotations, `type` aliases, table types and `::` casts. It also infers types from:
+  - `GetService` and `Instance.new`
+  - `WaitForChild` and `FindFirstChild`
+  - constructors, table literals and loops
+  - `setmetatable` classes, including `self`
+- **Roblox API completions** for:
+  - globals and libraries (`math`, `string`, `table`, `task`…)
+  - datatypes (`Vector3`, `CFrame`, `Color3`…)
+  - services and their members, and every `Enum`
+  - `GetService("…")` names and `Instance.new("…")` class names
+- **Hover docs and parameter hints**, go to definition (`F12`), peek (`Alt+F12`), find references (`Shift+F12`) and rename symbol.
+- **Live error checks** for missing or extra `end`, unclosed brackets and unfinished strings.
+- **Format Document** (`Shift+Alt+F`) re-indents your code.
+- **Color swatches** and a color picker on `Color3.fromRGB`, `Color3.new` and `Color3.fromHex`.
+- **Snippets:** `class`, `module`, `datastore`, `leaderstats`, `remote`, `tween`, `raycast`, `debounce`, `playeradded` and more.
+
+### Requiring modules and auto import
+
+Umbra follows your **Rojo project** (`default.project.json`, including nested project files), so it knows where every script ends up in the game.
+
+- **Cross-file IntelliSense:** `require(ReplicatedStorage.Packages.Knit)`, `require(script.Parent.Util)` and `require("./Util")` give completions, hover and signature help from the module's own code. Exported types work too, such as `Module.Type`.
+- **Instance path completion:** typing `ReplicatedStorage.Packages.` lists Knit, Promise and so on. This also works through `:WaitForChild`, `:FindFirstChild`, `.Parent` and `FindFirstAncestor`.
+- **Auto import:** type `;` and part of a name.
+  - `;rep` imports `ReplicatedStorage`, and `;knit` imports `Knit`.
+  - The `local X = game:GetService("…")` or `local X = require(…)` line is added at the top of the file. Services come first, then requires, each in alphabetical order. Any service the require path needs is added as well.
+  - Anything already imported just inserts its variable name.
+- **Auto import settings** (Settings → Luau: Auto Import):
+  - the prefix, or no prefix at all
+  - variable name case: PascalCase, camelCase, snake_case or UPPER_CASE
+  - direct paths or `:WaitForChild`. *Auto* uses WaitForChild in client scripts.
+  - quote style, and whether to include modules
+- **Context aware:** client scripts aren't offered ServerScriptService or ServerStorage modules. Modules under StarterPlayerScripts or StarterGui are required relative to `script`.
+
+### roblox-ts
+
+- Full **TypeScript IntelliSense** and type checking.
+- Built-in Roblox typings for loose `.ts` files.
+- Open a roblox-ts project after `npm install` and the real `node_modules/@rbxts` types load automatically, including cross-file imports.
+
+### Rojo
+
+*Desktop app.*
+
+- **Rojo panel:** start and stop `rojo serve` with live output, then connect from Studio.
+- Install the Studio plugin, build `.rbxl` / `.rbxlx` files, generate `sourcemap.json` and create new Rojo projects.
+- Finds Rojo through Rokit, Aftman, Foreman or PATH, or installs it with one click.
+- In **roblox-ts projects** it runs `rbxtsc -w` alongside Rojo.
+- **Auto-start** when a project opens is optional (Settings → Rojo).
+
+### Packages: Wally and pesde
+
+The **Packages** panel (box icon) has a **Wally / pesde** switch. Each registry keeps its own search, favorites and filters.
+
+- **Browse every package** in the official index, with search, sorting by Relevance, Newest, Oldest or Name, **★ Favorites**, and an **In Project** filter.
+- **Package details:** versions with publish dates, dependencies, license, authors and the README. pesde packages also show their targets (`roblox`, `roblox_server`, `lune`, `luau`).
+- **Add to project:**
+  - Wally: writes to `wally.toml`. Server packages go under `[server-dependencies]`.
+  - pesde: writes `alias = { name = "scope/name", version = "^x.y.z" }` to `pesde.toml`.
+  - Either file is created if it's missing. pesde's is set up the same way `pesde init` does for Roblox + Rojo.
+- **Run install:** finds or downloads Wally or pesde. Then it maps the package folders in `default.project.json` so Rojo syncs them:
+  - Wally: `Packages` → ReplicatedStorage, `ServerPackages` → ServerScriptService, `DevPackages` → ReplicatedStorage.
+  - pesde: `roblox_packages` → ReplicatedStorage.Packages and `roblox_server_packages` → ServerScriptService.Packages, or wherever `[place]` says in `pesde.toml`.
+- **Invalid package names:** if `pesde.toml` has a name pesde won't accept, Umbra offers to fix it before installing.
+- **IntelliSense for installed packages:** Umbra follows Wally's `_Index` link files and pesde's `.pesde` link files, so completions come from the real package code.
+
+### Making and publishing your own packages
+
+Open the Packages panel and click **New Package…**, or run *Package: New Wally / pesde Package…* from the Command Palette.
+
+- **Create a package for Wally, pesde, or both.** Umbra writes:
+  - `src/init.luau`
+  - a README with install instructions
+  - a LICENSE (MIT, Apache-2.0, MPL-2.0, ISC or Unlicense)
+  - `.gitignore` and a `dev.project.json` for testing in Studio
+  - a git repository
+  - the manifests: `wally.toml` with a matching `default.project.json`, and/or `pesde.toml` with includes, `[target]` and build files
+- **Names are checked** against each registry's rules: Wally allows `-` and pesde allows `_`. When you pick both registries, names are converted between them.
+- **Preview** every file before it's created.
+- **Publish tab:**
+  - checks each manifest, and whether the version is already published
+  - bumps the version (patch, minor or major) in both files
+  - signs you in with GitHub, showing the one-time code
+  - runs `wally publish` / `pesde publish`
+  - **List Files** and **Dry Run** show what would be uploaded
+
+### Git / Source Control
+
+*Desktop app. Needs [git](https://git-scm.com/downloads).*
+
+- **Source Control view** (`Ctrl+Shift+G`) with a change-count badge, split into Merge Changes, Staged Changes and Changes. Stage, unstage, discard or open any file or whole section.
+- **Commit** with `Ctrl+Enter`. When nothing is staged, Umbra can stage everything and commit. It asks for your name and email the first time if git doesn't have them.
+- **Push, Pull, Sync, Fetch and Publish Branch.** The status bar shows the branch and ↓/↑ counts; click the branch to switch.
+- **Branches:** check out, create, delete and merge (with conflict handling and Abort Merge). There's also stash and pop, amend, and undo last commit.
+- **Diffs:** side-by-side or inline, in a tab. The commit history shows each commit's files and changes.
+- **Change markers** next to line numbers, and colored Explorer entries with M / U / D letters. Ignored files are dimmed.
+- **Initialize Repository** (adds a Roblox-friendly `.gitignore`) and **Clone Repository**.
+
+### AI apps (MCP)
+
+*Desktop app.*
+
+Umbra runs a local **MCP server** so AI apps such as Claude Code, Claude Desktop and Cursor can work in your project. They can:
+
+- read, edit and search files
+- see errors and Luau types
+- open files in Umbra
+- control Rojo
+- check git status, diffs and history, and commit
+
+Settings → AI (MCP) has copy-paste setup for each app. The server only listens on your own computer and needs a token. Files the AI deletes go to the Recycle Bin.
+
+### Themes and appearance
+
+- **16 preset themes:**
+  - **Umbra**
+  - Dark Modern, Light Modern
+  - Roblox Studio Dark, Roblox Studio Light
+  - Monokai, Dracula, One Dark Pro, GitHub Dark, Tokyo Night
+  - Catppuccin Mocha, Nord, Solarized Dark, Gruvbox Dark, Night Owl, Synthwave '84
+- **Theme Editor:**
+  - change every workbench and syntax color, with bold and italic, and preview live
+  - quick accent and background tints
+  - duplicate, export and import themes as JSON
+  - import VS Code color themes too
+- **Glass look:** frosted, translucent panels over a wallpaper.
+  - separate panel and editor transparency, and adjustable blur
+  - a theme-tinted gradient, or your own background image (animated GIFs work), with fill, fit, center, tile or stretch, plus dimming and blur
+  - on Windows 11, an optional acrylic mode that blurs your actual desktop
+
+---
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Command Palette | `Ctrl+Shift+P` |
+| Go to File | `Ctrl+P` |
+| Open Folder | `Ctrl+K Ctrl+O` |
+| Save / Save All | `Ctrl+S` / `Ctrl+Alt+S` |
+| New File / Close Editor | `Alt+N` / `Alt+W` (`Ctrl+N` / `Ctrl+W` also work in the desktop app) |
+| Reopen Closed Editor | `Ctrl+Shift+T` |
+| Next / Previous Editor | `Ctrl+PageDown` / `Ctrl+PageUp` |
+| Go to Line / Symbol | `Ctrl+G` / `Ctrl+Shift+O` |
+| Go to Definition / Peek / References | `F12` / `Alt+F12` / `Shift+F12` |
+| Rename Symbol | `F2` |
+| Format Document | `Shift+Alt+F` |
+| Toggle Comment / Block Comment | `Ctrl+/` / `Shift+Alt+A` |
+| Move Line / Copy Line Down | `Alt+Up/Down` / `Shift+Alt+Down` |
+| Add Cursor Above / Below | `Ctrl+Alt+Up/Down` |
+| Select Next / All Occurrences | `Ctrl+D` / `Ctrl+Shift+L` |
+| Fold All / Unfold All | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` |
+| Word Wrap | `Alt+Z` |
+| Zoom In / Out / Reset | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
+| Explorer / Search / Source Control | `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+G` |
+| Toggle Side Bar / Problems | `Ctrl+B` / `Ctrl+Shift+M` |
+| Settings / Color Theme | `Ctrl+,` / `Ctrl+K Ctrl+T` |
+| All shortcuts | `Ctrl+K Ctrl+S` |
+
+## Settings
+
+Open Settings with `Ctrl+,`. The sections are **Editor**, **Files**, **Languages**, **Git**, **Luau: Auto Import**, **Rojo**, **AI (MCP)** and **Appearance**.
+
+In the desktop app, settings, themes, window state, the MCP token and downloaded tools are kept in `%APPDATA%\Umbra`. Installing a new version or reinstalling keeps them.
+
+---
+
+## Building the installer
+
+Double-click **`Build Installer.bat`**. It does the following:
+
+1. Installs the build tools. This takes a few minutes the first time.
+2. Packs the app into **`dist\win-unpacked\Umbra.exe`** with electron-builder.
+3. Builds the custom installer **`dist\Umbra-Setup-<version>.exe`** with `build/make-installer.js`. That script zips the app and compiles `build/installer/Setup.cs` + `Setup.xaml` with the C# compiler that ships with Windows, so you don't need Visual Studio or any SDK.
+4. Opens the `dist` folder.
+
+**The installer:**
+
+- Uses a dark window that matches the Umbra icon.
+- Installs for your user only, to `%LOCALAPPDATA%\Programs\Umbra`, without admin rights. You can choose another folder.
+- Can add a desktop shortcut, a Start menu entry and **Open with Umbra** in the right-click menu.
+- Recognizes an existing install and offers **Update** or **Reinstall**, keeping your settings.
+- Uninstalls from Windows *Apps* or `Uninstall Umbra.exe`, optionally deleting your settings too.
+
+If the custom installer can't be compiled, `Build Installer.bat` makes a standard NSIS installer instead.
+
+**New versions:** change `"version"` in `package.json` and run `Build Installer.bat` again. Installing over an older version upgrades it.
+
+**npm scripts:**
+
+| Script | What it does |
+| --- | --- |
+| `npm start` | Runs Umbra from source |
+| `npm run pack` | Packs `dist\win-unpacked` |
+| `npm run installer` | Builds the custom installer from the packed app |
+| `npm run dist` | `pack` + `installer` |
+| `npm run dist:nsis` | Standard NSIS installer from the packed app |
+
+## Project structure
+
+```
+Start Umbra.bat          run the desktop app from this folder
+Open in Browser.bat      run the browser version
+Build Installer.bat      build Umbra.exe and the setup program
+index.html               the app page
+package.json             app info, scripts and electron-builder config
+
+src/
+  css/app.css            all styles
+  js/app.js              workbench: tabs, explorer, palette, search, settings
+  js/fs.js               file access (desktop, File System Access API, read-only)
+  js/luau-core.js        Luau lexer, error checks, symbols and formatter
+  js/luau.js             Luau support in Monaco: highlighting, completions, hover
+  js/luau-types.js       Luau type inference
+  js/luau-modules.js     cross-file module resolution through Rojo projects
+  js/luau-imports.js     auto import of services and modules
+  js/roblox-api.js       Roblox API data for completions and hover
+  js/rbxts.js            roblox-ts typings and project loading
+  js/rojo.js             Rojo panel
+  js/wally.js            Packages panel (Wally and pesde)
+  js/publish.js          New Package / Publish page
+  js/git.js              Source Control
+  js/mcp.js              tools the MCP server calls into
+  js/themes.js           preset themes and theme engine
+  js/theme-editor.js     Theme Editor
+  icon.png               window icon
+
+electron/
+  main.js                desktop app: window, file access, app:// protocol
+  preload.js             bridge between the page and the desktop app
+  rojo.js                runs and installs Rojo, Wally and pesde
+  git.js                 runs git
+  mcp-server.js          MCP server (HTTP)
+  mcp-bridge.js          MCP over stdio, for Claude Desktop
+  mcp-tools.js           MCP tool definitions
+
+build/
+  icon.ico, icon.png     app icon
+  installer/Setup.xaml   setup window design
+  installer/Setup.cs     setup and uninstall program
+  make-installer.js      builds the setup program
+  after-pack.js          sets Umbra.exe's icon and version info
+  installer.nsh          extra steps for the fallback NSIS installer
+```
+
+## Troubleshooting
+
+**"Start Umbra.bat" opens the browser version instead.**
+Node.js isn't installed. Install [Node.js LTS](https://nodejs.org) and run it again.
+
+**Brave won't save files.**
+Folder access is off by default in Brave. Turn on `brave://flags/#file-system-access-api`, or use the desktop app, Chrome or Edge. Without it, folders open read-only and saving downloads the file.
+
+**Shortcuts like `Ctrl+N` or `Ctrl+W` don't work in the browser.**
+The browser reserves them. Use `Alt+N`, `Alt+W` and `Ctrl+PageDown` instead. They work normally in the desktop app.
+
+**Source Control says git isn't installed.**
+Install [git](https://git-scm.com/downloads), make sure it's on your PATH, and restart Umbra.
+
+**The installer build stops with a "symbolic link" error.**
+Run `Build Installer.bat` once as administrator.
+
+**An AI app can't reach Umbra.**
+Umbra has to be running with the MCP server turned on (Settings → AI (MCP)). If you reinstalled to a different folder, copy the setup command again.
+
+## Coming from Code Editor
+
+Umbra used to be called **Code Editor**.
+
+- **Settings carry over:** the first time Umbra starts, it moves your settings, themes and downloaded tools from `%APPDATA%\Code Editor` to `%APPDATA%\Umbra`.
+- **The old install is replaced:** the Umbra installer finds an existing Code Editor install and removes its program files, shortcuts and right-click entries.
+- **MCP:** if you connected an AI app before, copy the setup again from Settings → AI (MCP), because the server is now called `umbra`.
+- **Old launcher:** `Start CodeEditor.bat` was replaced by `Start Umbra.bat`, so you can delete the old file.
+
+## Built with
+
+- [Monaco Editor](https://microsoft.github.io/monaco-editor/), the editor engine behind VS Code
+- [Electron](https://www.electronjs.org/) for the desktop app
+- [electron-builder](https://www.electron.build/) for packaging
+- Works with [Rojo](https://rojo.space/), [Wally](https://wally.run/), [pesde](https://pesde.dev/) and [roblox-ts](https://roblox-ts.com/)

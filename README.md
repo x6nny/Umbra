@@ -36,9 +36,11 @@ Umbra is a desktop code editor for Windows built for writing Roblox games outsid
   - [Git / Source Control](#git--source-control)
   - [AI apps (MCP)](#ai-apps-mcp)
   - [Themes and appearance](#themes-and-appearance)
+  - [Updates](#updates)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Settings](#settings)
 - [Building the installer](#building-the-installer)
+- [Publishing an update](#publishing-an-update)
 - [Project structure](#project-structure)
 - [Troubleshooting](#troubleshooting)
 - [Coming from Code Editor](#coming-from-code-editor)
@@ -218,6 +220,16 @@ Settings → AI (MCP) has copy-paste setup for each app. The server only listens
   - a theme-tinted gradient, or your own background image (animated GIFs work), with fill, fit, center, tile or stretch, plus dimming and blur
   - on Windows 11, an optional acrylic mode that blurs your actual desktop
 
+### Updates
+
+*Installed app.*
+
+- Umbra checks the [GitHub releases](https://github.com/x6nny/Umbra/releases) when it starts and every few hours. When there's a newer version, a small card and a status bar button show up.
+- The update window shows the release notes. **Download & Install** downloads the new installer with a progress bar and checks it against GitHub's checksum. **Restart & Update** then closes Umbra, installs the update and opens Umbra again. Your settings, themes and open folders are kept, and you're asked about unsaved files first.
+- **Skip This Version** hides that release until a newer one comes out. *Help → Check for Updates…* checks right away.
+- Settings → Updates turns automatic checks on or off, and shows your version and when Umbra last checked.
+- Copies run from this folder (`Start Umbra.bat`) can check for updates, but they get new code from GitHub rather than installing it.
+
 ---
 
 ## Keyboard shortcuts
@@ -270,6 +282,7 @@ Double-click **`Build Installer.bat`**. It does the following:
 - Installs for your user only, to `%LOCALAPPDATA%\Programs\Umbra`, without admin rights. You can choose another folder.
 - Can add a desktop shortcut, a Start menu entry and **Open with Umbra** in the right-click menu.
 - Recognizes an existing install and offers **Update** or **Reinstall**, keeping your settings.
+- When Umbra starts it for an update (`/update`), it installs right away with your earlier choices and opens Umbra again when it's done.
 - Uninstalls from Windows *Apps* or `Uninstall Umbra.exe`, optionally deleting your settings too.
 
 If the custom installer can't be compiled, `Build Installer.bat` makes a standard NSIS installer instead.
@@ -286,12 +299,24 @@ If the custom installer can't be compiled, `Build Installer.bat` makes a standar
 | `npm run dist` | `pack` + `installer` |
 | `npm run dist:nsis` | Standard NSIS installer from the packed app |
 
+## Publishing an update
+
+Installed copies update themselves from the newest release on GitHub that has an `Umbra-Setup-<version>.exe` attached.
+
+1. Raise `"version"` in `package.json` (for example `1.0.0` → `1.1.0`). Only a higher version counts as an update.
+2. Push your changes to GitHub.
+3. Run **Build Installer.bat**.
+4. Run **Publish Release.bat**. It creates the release `v<version>` with the installer attached, using the [GitHub CLI](https://cli.github.com), and signs you in the first time. Without the GitHub CLI, it opens GitHub's "new release" page and shows the installer for you to drag in.
+
+The release notes are written by GitHub from your commits. To write your own, put them in `release-notes.md` before publishing; they appear in Umbra's update window. The repository the app checks is set in `package.json` under `"umbra": { "updateRepo": "x6nny/Umbra" }`.
+
 ## Project structure
 
 ```
 Start Umbra.bat          run the desktop app from this folder
 Open in Browser.bat      run the browser version
 Build Installer.bat      build Umbra.exe and the setup program
+Publish Release.bat      publish the built installer as a GitHub release (for updates)
 index.html               the app page
 package.json             app info, scripts and electron-builder config
 
@@ -311,6 +336,7 @@ src/
   js/wally.js            Packages panel (Wally and pesde)
   js/publish.js          New Package / Publish page
   js/git.js              Source Control
+  js/updater.js          update window, notifications and Settings → Updates
   js/mcp.js              tools the MCP server calls into
   js/themes.js           preset themes and theme engine
   js/theme-editor.js     Theme Editor
@@ -321,6 +347,7 @@ electron/
   preload.js             bridge between the page and the desktop app
   rojo.js                runs and installs Rojo, Wally and pesde
   git.js                 runs git
+  updater.js             checks GitHub releases, downloads and starts updates
   mcp-server.js          MCP server (HTTP)
   mcp-bridge.js          MCP over stdio, for Claude Desktop
   mcp-tools.js           MCP tool definitions

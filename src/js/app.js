@@ -179,6 +179,7 @@
     importReference: 'auto', importQuotes: 'double', importModules: true,
     gitDecorations: true, gitGutter: true, gitSmartCommit: 'ask', gitAutoFetch: false, gitConfirmSync: true, diffSideBySide: true, confirmDelete: true, theme: 'dark-modern', restoreSession: true,
     rojoAutoStart: false, rojoPort: 34872, rojoWithRbxtsc: true,
+    updateCheck: true,
     glass: true, panelTransparency: 45, editorTransparency: 45, glassBlur: 28, wallpaper: 'gradient', wallpaperDim: 35, wallpaperFit: 'cover', wallpaperBlur: 0
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
@@ -245,6 +246,10 @@
       { key: 'rojoAutoStart', title: 'Start Rojo Automatically', desc: 'Run "rojo serve" when you open a folder that has a Rojo project file (desktop app).', type: 'bool' },
       { key: 'rojoPort', title: 'Rojo Port', desc: 'Port for "rojo serve". The Rojo plugin in Studio connects to this port (default 34872).', type: 'number', min: 1024, max: 65535 },
       { key: 'rojoWithRbxtsc', title: 'Run roblox-ts Compiler With Rojo', desc: 'In roblox-ts projects, also run "rbxtsc -w" so your TypeScript compiles while Rojo syncs.', type: 'bool' }
+    ]],
+    ['Updates', [
+      { key: 'updateCheck', title: 'Check for Updates Automatically', desc: 'Look for a new Umbra release on GitHub when Umbra starts and every few hours. You always choose when to install it.', type: 'bool' },
+      { key: '__updates', title: 'Version', desc: '', type: 'updatePanel' }
     ]],
     ['AI (MCP)', [
       { key: '__mcp', title: 'MCP Server', desc: '', type: 'mcpPanel' }
@@ -1806,7 +1811,7 @@
     ['Selection', ['editor.selectAll', 'editor.copyLineDown', 'editor.moveLineUp', 'editor.moveLineDown', '-', 'editor.addCursorAbove', 'editor.addCursorBelow', 'editor.selectNextOccurrence', 'editor.selectAllOccurrences']],
     ['View', ['workbench.commandPalette', '-', 'view.explorer', 'view.search', 'view.outline', 'view.themes', 'view.problems', '-', 'view.toggleSidebar', 'editor.toggleMinimap', 'editor.toggleWordWrap', '-', 'editor.fontBigger', 'editor.fontSmaller', 'editor.fontReset', '-', 'editor.fold', 'editor.unfold']],
     ['Go', ['workbench.quickOpen', 'editor.gotoLine', 'editor.gotoSymbol', '-', 'editor.gotoDefinition', 'editor.peekDefinition', 'editor.findReferences', '-', 'editor.nextTab', 'editor.prevTab', 'editor.reopenClosed']],
-    ['Help', ['view.welcome', 'view.shortcuts', '-', 'rbxts.reload', 'app.reload', window.nativeApp ? 'app.devtools' : null, '-', 'about']]
+    ['Help', ['view.welcome', 'view.shortcuts', '-', 'rbxts.reload', 'app.reload', window.nativeApp ? 'app.devtools' : null, '-', 'app.checkUpdates', 'about']]
   ];
   function setupMenubar() {
     const bar = $('#menubar');
@@ -2472,6 +2477,7 @@
       if (s.type === 'range') return `<input class="range" type="range" min="${s.min}" max="${s.max}" data-key="${s.key}" value="${esc(v)}"><span class="range-val">${esc(v)}${s.unit || ''}</span>`;
       if (s.type === 'action') return `<button class="btn" data-action="${s.key}">${esc(s.label)}</button>`;
       if (s.type === 'mcpPanel') return `<div id="mcp-settings" class="mcp-settings"></div>`;
+      if (s.type === 'updatePanel') return `<div id="update-settings" class="upd-settings"></div>`;
       if (s.type === 'wallpaperPicker') return `<div class="wp-picker">${wallpaperUrl ? `<div class="wp-thumb" style="background-image:url('${wallpaperUrl}')"></div>` : '<div class="wp-thumb empty">No image</div>'}<button class="btn primary" data-wp="choose">${wallpaperUrl ? 'Change…' : 'Choose Image…'}</button>${wallpaperUrl ? '<button class="btn" data-wp="remove">Remove</button>' : ''}</div>`;
       if (s.type === 'theme') return `<select class="field" data-key="${s.key}">${Themes.all().map(t => `<option value="${esc(t.id)}"${t.id === v ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`;
       return '';
@@ -2489,6 +2495,7 @@
       };
     });
     if (CE.renderMcpSettings && $('#mcp-settings', pg)) CE.renderMcpSettings($('#mcp-settings', pg));
+    if (CE.renderUpdateSettings && $('#update-settings', pg)) CE.renderUpdateSettings($('#update-settings', pg));
     $$('[data-wp]', pg).forEach(el => el.onclick = () => el.dataset.wp === 'choose' ? chooseWallpaper() : removeWallpaper());
     $$('[data-action]', pg).forEach(el => { const s = SETTINGS_SCHEMA.flatMap(g => g[1]).find(x => x.key === el.dataset.action); el.onclick = () => s.run(); });
     $$('input.field, select.field', pg).forEach(el => el.onchange = () => {
@@ -2630,14 +2637,14 @@
 
     window.addEventListener('beforeunload', (e) => {
       saveSession();
-      if (anyDirty()) { e.preventDefault(); e.returnValue = ''; return ''; }
+      if (anyDirty() && !CE.allowUnload) { e.preventDefault(); e.returnValue = ''; return ''; }
     });
 
     CE.app = {
       docs, get tabOrder() { return tabOrder; }, get activeKey() { return activeKey; }, activeDoc: () => docs.get(activeKey),
       Index, Tree, saveDoc, formatModel, revealRange, showView, openNode, closeDoc, isDirty, activate, renderTabs, updateStatus,
       cmd, COMMANDS, settings, setSetting, modal, toast, parentPath, languageFor, uriForPath, extOf, IMAGE_EXT, BINARY_EXT, ctx, ICON, fileIcon, esc, QI, fuzzy,
-      deleteNode, onPathRenamed, openFolder, openPage
+      deleteNode, onPathRenamed, openFolder, openPage, saveAll, anyDirty, saveSession
     };
     CE.emit('ready');
     $('#loading').classList.remove('visible');

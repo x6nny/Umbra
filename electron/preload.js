@@ -39,6 +39,15 @@ contextBridge.exposeInMainWorld('nativeApp', {
   info: () => ipcRenderer.invoke('app:info')
 });
 
+contextBridge.exposeInMainWorld('nativeUpdate', {
+  check: call('update:check'),
+  download: call('update:download'),
+  cancel: call('update:cancel'),
+  install: call('update:install'),
+  info: call('update:info'),
+  onProgress: (cb) => ipcRenderer.on('update:progress', (_e, p) => cb(p))
+});
+
 contextBridge.exposeInMainWorld('nativeRojo', {
   find: call('rojo:find'),
   install: call('rojo:install'),

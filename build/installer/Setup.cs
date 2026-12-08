@@ -77,6 +77,7 @@ namespace UmbraSetup
         readonly Assembly asm = Assembly.GetExecutingAssembly();
         readonly bool uninstallMode;
         readonly bool fromTemp;
+        readonly bool updateMode;   // started by Umbra's updater: install right away, then start Umbra again
         string installDir;
         string existingVersion;
         long payloadSize;
@@ -89,6 +90,7 @@ namespace UmbraSetup
             bool hasPayload = asm.GetManifestResourceNames().Contains("payload.zip");
             uninstallMode = !hasPayload || args.Any(a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase));
             fromTemp = args.Any(a => a.Equals("/fromtemp", StringComparison.OrdinalIgnoreCase));
+            updateMode = !uninstallMode && args.Any(a => a.Equals("/update", StringComparison.OrdinalIgnoreCase));
             string argDir = ArgValue(args, "/dir");
 
             ReadExisting();
@@ -113,6 +115,43 @@ namespace UmbraSetup
                 FindLegacy();
             }
             BuildWindow();
+            if (updateMode) Window.Loaded += delegate { StartUpdateMode(); };
+        }
+
+        /// Keep the user's earlier choices (shortcuts, right-click menu) and install straight away.
+        async void StartUpdateMode()
+        {
+            string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), BuildInfo.ProductName + ".lnk");
+            string startLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), BuildInfo.ProductName + ".lnk");
+            bool known = existingVersion != null;
+            Find<CheckBox>("DesktopCb").IsChecked = known ? File.Exists(desktopLnk) : true;
+            Find<CheckBox>("StartCb").IsChecked = known ? File.Exists(startLnk) : true;
+            Find<CheckBox>("ContextCb").IsChecked = existingContextMenu;
+            Find<CheckBox>("LaunchCb").IsChecked = true;
+            busy = true;
+            Find<TextBlock>("ProgressTitle").Text = "Updating " + BuildInfo.ProductName + "…";
+            Find<TextBlock>("ProgressSub").Text = "Waiting for " + BuildInfo.ProductName + " to close…";
+            Find<TextBlock>("StatusText").Text = "";
+            ShowPage("PageProgress");
+            await Task.Run(() => WaitForAppExit(20000));
+            busy = false;
+            StartInstall();
+        }
+
+        static void WaitForAppExit(int ms)
+        {
+            Process[] procs = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(BuildInfo.ExeName));
+            DateTime until = DateTime.Now.AddMilliseconds(ms);
+            foreach (Process p in procs)
+            {
+                try
+                {
+                    int left = Math.Max(0, (int)(until - DateTime.Now).TotalMilliseconds);
+                    if (!p.WaitForExit(left)) p.Kill();
+                }
+                catch (Exception) { }
+            }
+            if (procs.Length > 0) Thread.Sleep(500);
         }
 
         static string ArgValue(string[] args, string name)
@@ -370,10 +409,17 @@ namespace UmbraSetup
                 busy = false;
                 installed = true;
                 Find<TextBlock>("DoneTitle").Text = BuildInfo.ProductName + (update ? " is updated" : " is ready");
-                Find<TextBlock>("DoneSub").Text = desktop || start
+                Find<TextBlock>("DoneSub").Text = updateMode ? "Starting " + BuildInfo.ProductName + "…" : desktop || start
                     ? "You'll find it " + (desktop && start ? "on your desktop and in the Start menu." : desktop ? "on your desktop." : "in the Start menu.")
                     : "It's installed in " + dir + ".";
                 ShowPage("PageDone");
+                if (updateMode)
+                {
+                    System.Windows.Threading.DispatcherTimer t = new System.Windows.Threading.DispatcherTimer();
+                    t.Interval = TimeSpan.FromMilliseconds(1300);
+                    t.Tick += delegate { t.Stop(); Finish(); };
+                    t.Start();
+                }
             }
             catch (Exception e)
             {
@@ -545,6 +591,13 @@ namespace UmbraSetup
             Process[] procs = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(BuildInfo.ExeName))
                 .Concat(Process.GetProcessesByName(LegacyName)).ToArray();
             if (procs.Length == 0) return true;
+            if (updateMode)
+            {
+                // Umbra closed itself for the update (WaitForAppExit); stop anything left over
+                foreach (Process p in procs) { try { if (!p.WaitForExit(2000)) p.Kill(); } catch (Exception) { } }
+                Thread.Sleep(300);
+                return true;
+            }
             MessageBoxResult r = MessageBox.Show(Window,
                 BuildInfo.ProductName + " is running. Close it and continue?\n\nSave your work first — unsaved changes will be lost.",
                 Window.Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning);

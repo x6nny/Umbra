@@ -50,7 +50,7 @@ if errorlevel 1 (
 
 echo.
 echo  [4/4] Done!
-for %%f in ("dist\Code-Editor-Setup-*.exe") do echo        Installer: %%~ff
+for %%f in ("dist\Umbra-Setup-*.exe") do echo        Installer: %%~ff
 echo        App folder: %~dp0dist\win-unpacked\Umbra.exe
 echo.
 explorer "%~dp0dist"

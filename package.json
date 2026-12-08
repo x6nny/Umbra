@@ -72,5 +72,12 @@
       "deleteAppDataOnUninstall": false,
       "artifactName": "Umbra-Setup-${version}.exe"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/x6nny/Umbra.git"
+  },
+  "umbra": {
+    "updateRepo": "x6nny/Umbra"
   }
 }

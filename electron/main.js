@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { createRojoManager, wallyHistory, pesdeIndex } = require('./rojo');
 const { createGit } = require('./git');
 const { createMcpServer } = require('./mcp-server');
+const { createUpdater } = require('./updater');
 
 const ROOT = path.join(__dirname, '..');
 // Fixed settings folder (the MCP bridge reads its port/token from here)
@@ -138,6 +139,14 @@ handle('rojo:find', async (projectDir, customPath, tool) => { rojo.setCustomPath
 handle('rojo:install', async (tool) => rojo.install(tool || 'rojo'));
 handle('wally:history', async () => wallyHistory(app.getPath('userData')));
 handle('pesde:index', async () => pesdeIndex(app.getPath('userData')));
+
+// ---------- updates (GitHub Releases) ----------
+const updater = createUpdater({ root: ROOT, send: sendToWin });
+handle('update:check', async () => updater.check());
+handle('update:download', async () => updater.download());
+handle('update:cancel', async () => updater.cancel());
+handle('update:install', async () => updater.install());
+handle('update:info', async () => updater.info());
 
 // ---------- git ----------
 const git = createGit({ send: sendToWin });

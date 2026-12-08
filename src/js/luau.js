@@ -428,6 +428,8 @@
                   }
                   const t = ta.infer(start, k);
                   let mems = ta.membersOf(t, tk.v);
+                  // a require() we couldn't follow: don't guess (the old fallback listed Part members)
+                  if (t && t.unresolvedRequire && !(kids && kids.length)) return { suggestions: [] };
                   if (kids && kids.length) {
                     if (!mems) mems = ta.membersOf({ k: 'class', name: 'Instance' }, '.') || [];
                     const names = new Set(kids.map(c => c.name));

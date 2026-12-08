@@ -10,6 +10,9 @@
  * including the nested project files inside Wally's Packages/_Index. Without a project
  * entry, Packages / ServerPackages / DevPackages folders at the project root are still found.
  *
+ * Each file uses the nearest project file above it, so a Rojo project in a subfolder of the
+ * opened folder (or several projects side by side) works too.
+ *
  * Everything the type engine asks for is answered synchronously from caches; anything
  * not loaded yet is fetched in the background (M.pending) and the caller retries.
  */
@@ -19,6 +22,8 @@
   const LUA_EXT = ['.luau', '.lua', '.server.luau', '.server.lua', '.client.luau', '.client.lua'];
   const INIT = ['init.luau', 'init.lua', 'init.server.luau', 'init.server.lua', 'init.client.luau', 'init.client.lua'];
   const PACKAGE_DIRS = /^((Server|Dev)?Packages|roblox_packages|roblox_server_packages)$/;
+  // folders whose own project files don't start a new project (package internals)
+  const NOT_PROJECT_HOME = /^((Server|Dev)?Packages|roblox_packages|roblox_server_packages|_Index|\.pesde|node_modules)$/;
 
   const M = CE.LuauModules = {
     gen: 0,                 // bumps whenever something finishes loading (analyses are rebuilt)
@@ -146,13 +151,47 @@
   }
 
   // ---------------- Rojo project mapping ----------------
-  function rootTree() {
-    const d = dir('');
+  /** The project file in a folder listing: default.project.json, else the first *.project.json */
+  function projectFileIn(d) {
+    if (!d) return null;
+    if (d.get('default.project.json') === 'file') return 'default.project.json';
+    const names = Array.from(d.keys()).filter(n => /\.project\.json$/.test(n) && d.get(n) === 'file').sort();
+    return names[0] || null;
+  }
+  /**
+   * Folder of the Rojo project a file belongs to: the nearest folder above it with a project file
+   * (package folders don't count). '' = the opened folder. undefined while loading.
+   */
+  function projectDirFor(file) {
+    if (file == null) return '';
+    const segs = dirname(norm(file)).split('/').filter(Boolean);
+    const cut = segs.findIndex(x => NOT_PROJECT_HOME.test(x));
+    if (cut >= 0) segs.length = cut;
+    for (let n = segs.length; n >= 0; n--) {
+      const p = segs.slice(0, n).join('/');
+      const d = dir(p);
+      if (d === undefined) return undefined;
+      if (projectFileIn(d)) return p;
+    }
+    return '';
+  }
+  M.projectDirFor = projectDirFor;
+  function rootTree(base) {
+    const d = dir(base || '');
     if (d === undefined) return undefined;
-    if (!d || d.get('default.project.json') !== 'file') return null;
-    const p = projectAt('default.project.json');
+    const f = projectFileIn(d);
+    if (!f) return null;
+    const p = projectAt(join(base || '', f));
     if (p === undefined) return undefined;
     return p && p.tree && typeof p.tree === 'object' ? p.tree : null;
+  }
+  /** At runtime the player's copies live elsewhere: map them back to where Rojo puts the files. */
+  function fromRuntime(inst) {
+    if (inst[0] !== 'Players' || inst[1] !== 'LocalPlayer') return inst;
+    if (inst[2] === 'PlayerScripts') return ['StarterPlayer', 'StarterPlayerScripts'].concat(inst.slice(3));
+    if (inst[2] === 'PlayerGui') return ['StarterGui'].concat(inst.slice(3));
+    if (inst[2] === 'Character') return ['StarterPlayer', 'StarterCharacterScripts'].concat(inst.slice(3));
+    return inst;
   }
   function pathEntry(path) {
     path = norm(path);
@@ -169,24 +208,26 @@
     return cur;
   }
 
-  /** Instance path (array of names from game, or ['@fs', ...]) -> location { path, kind } */
-  function instToEntry(inst) {
-    if (inst[0] === '@fs') return walk({ path: '', kind: 'directory' }, inst.slice(1));
-    const tree = rootTree();
+  /** Instance path (array of names from game, or ['@fs', ...]) -> location { path, kind }. proj = project folder. */
+  function instToEntry(inst, proj) {
+    proj = proj || '';
+    if (inst[0] === '@fs') return walk({ path: proj, kind: 'directory' }, inst.slice(1));
+    inst = fromRuntime(inst);
+    const tree = rootTree(proj);
     if (tree === undefined) return undefined;
     if (tree) {
       let node = tree, i = 0;
       while (i < inst.length && !inst[i].startsWith('$') && node[inst[i]] && typeof node[inst[i]] === 'object') { node = node[inst[i]]; i++; }
       if (typeof node.$path === 'string') {
-        const base = pathEntry(node.$path);
+        const base = pathEntry(join(proj, node.$path));
         if (base === undefined) return undefined;
         if (base) return walk(base, inst.slice(i));
       }
     }
-    // not mapped in the project: Packages folders at the root still work
+    // not mapped in the project: Packages folders at the project root still work
     const pi = inst.findIndex(n => PACKAGE_DIRS.test(n));
     if (pi >= 0) {
-      const base = pathEntry(inst[pi]);
+      const base = pathEntry(join(proj, inst[pi]));
       if (base === undefined) return undefined;
       if (base) return walk(base, inst.slice(pi + 1));
     }
@@ -195,9 +236,12 @@
 
   /** File path -> instance path of the script (or ['@fs', ...] when the project doesn't map it) */
   function fileToInst(file) {
-    let p = file.replace(/(\.server|\.client)?\.luau?$/, '');
+    const proj = projectDirFor(file);
+    if (proj === undefined) return undefined;
+    let p = norm(file).replace(/(\.server|\.client)?\.luau?$/, '');
     if (/(^|\/)init$/.test(p)) p = dirname(p);
-    const tree = rootTree();
+    if (proj) p = p === proj ? '' : p.slice(proj.length + 1); // paths in the project file are relative to it
+    const tree = rootTree(proj);
     if (tree === undefined) return undefined;
     let best = null;
     if (tree) {
@@ -215,7 +259,7 @@
     const inst = best ? best.inst.slice() : ['@fs'];
     const rest = (best ? p.slice(base.length) : p).split('/').filter(Boolean);
     // folders whose nested project points at a subfolder (Wally: knit/ + {"$path":"src"}) are one instance
-    let cur = base;
+    let cur = join(proj, base);
     for (let i = 0; i < rest.length; i++) {
       const here = join(cur, rest[i]);
       inst.push(rest[i]);
@@ -240,12 +284,21 @@
   }
 
   // ---------------- .luaurc aliases (require("@Packages/Knit")) ----------------
-  function aliases() {
-    const d = dir('');
-    if (!d || d.get('.luaurc') !== 'file') return d === undefined ? undefined : {};
-    const text = fileText('.luaurc');
-    if (text === undefined) return undefined;
-    try { const j = JSON.parse(String(text || '{}').replace(/\/\/[^\n]*/g, '')); return j.aliases || {}; } catch (e) { return {}; }
+  /** Aliases from the nearest .luaurc above the file: { aliases, dir } */
+  function aliases(fromFile) {
+    const segs = dirname(norm(fromFile || '')).split('/').filter(Boolean);
+    for (let n = segs.length; n >= 0; n--) {
+      const p = segs.slice(0, n).join('/');
+      const d = dir(p);
+      if (d === undefined) return undefined;
+      if (!d || d.get('.luaurc') !== 'file') continue;
+      const text = fileText(join(p, '.luaurc'));
+      if (text === undefined) return undefined;
+      let al = null;
+      try { al = JSON.parse(String(text || '{}').replace(/\/\/[^\n]*/g, '')).aliases || null; } catch (e) { al = null; }
+      if (al) return { aliases: al, dir: p };
+    }
+    return { aliases: {}, dir: '' };
   }
 
   function stringRequire(str, fromFile) {
@@ -257,11 +310,11 @@
       if (name === 'self') base = join(fromFile.replace(/\/?[^/]*$/, ''), restPath);
       else if (name === 'game') return null;
       else {
-        const al = aliases();
-        if (al === undefined) return undefined;
-        const key = Object.keys(al).find(k => k.toLowerCase() === name.toLowerCase());
+        const cfg = aliases(fromFile);
+        if (cfg === undefined) return undefined;
+        const key = Object.keys(cfg.aliases).find(k => k.toLowerCase() === name.toLowerCase());
         if (!key) return null;
-        base = join(norm(al[key]), restPath);
+        base = join(join(cfg.dir, String(cfg.aliases[key])), restPath);
       }
     } else {
       base = join(dirname(fromFile), str);
@@ -281,6 +334,8 @@
   function resolveRef(ref, fromFile) {
     if (!ref) return null;
     if (ref.str != null) return fromFile != null ? stringRequire(ref.str, fromFile) : null;
+    const proj = projectDirFor(fromFile);
+    if (proj === undefined) return undefined;
     let inst;
     if (ref.root === 'script') {
       if (fromFile == null) return null;
@@ -289,7 +344,7 @@
       inst = applyParts(self, ref.parts);
     } else inst = applyParts([], ref.parts);
     if (!inst) return null;
-    const entry = instToEntry(inst);
+    const entry = instToEntry(inst, proj);
     if (!entry) return entry;
     return moduleFile(entry);
   }
@@ -299,20 +354,23 @@
   /** Children of an instance reference, for `ReplicatedStorage.Packages.` completions */
   M.childrenOf = function (ref, fromFile) {
     if (!ref || ref.str != null) return null;
+    const proj = projectDirFor(fromFile);
+    if (proj === undefined) return undefined;
     let inst;
     if (ref.root === 'script') { const self = fromFile != null ? fileToInst(fromFile) : null; if (!self) return self; inst = applyParts(self, ref.parts); }
     else inst = applyParts([], ref.parts);
     if (!inst || !inst.length) return null;
+    if (inst[0] !== '@fs') inst = fromRuntime(inst);
     const names = new Map();
     // explicit children in the project tree
-    const tree = rootTree();
+    const tree = rootTree(proj);
     if (tree === undefined) return undefined;
     if (tree && inst[0] !== '@fs') {
       let node = tree, ok = true;
       for (const n of inst) { if (node[n] && typeof node[n] === 'object') node = node[n]; else { ok = false; break; } }
       if (ok) for (const k of Object.keys(node)) if (!k.startsWith('$')) names.set(k, 'folder');
     }
-    let entry = instToEntry(inst);
+    let entry = instToEntry(inst, proj);
     if (entry === undefined) return undefined;
     entry = entry && enter(entry);
     if (entry === undefined) return undefined;
@@ -341,15 +399,17 @@
   M.analysisFor = analysisFor;
 
   const requiring = new Set();
+  const UNRESOLVED = { k: 'any', unresolvedRequire: true };
   function ctxFor(path) {
     return {
       path,
       require(an, argStart, argEnd) {
         const ref = an.instanceRef(argStart, argEnd);
         const file = resolveRef(ref, path);
-        if (!file || requiring.has(file)) return null;
+        // a module we can't find (or one requiring itself): its type is unknown, not an Instance
+        if (!file || requiring.has(file) || file === path) return UNRESOLVED;
         const modAn = analysisFor(file);
-        if (!modAn) return null;
+        if (!modAn) return UNRESOLVED;
         requiring.add(file);
         try { return modAn.moduleType(); } finally { requiring.delete(file); }
       }

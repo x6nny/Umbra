@@ -158,6 +158,7 @@
     const key = files.length + ':' + M.gen;
     if (modCache && modCache.files === files && modCache.key === key) return modCache.list;
     const insts = await M.settle(() => files.map(f => M.fileToInst(f.path)));
+    const projs = await M.settle(() => files.map(f => M.projectDirFor(f.path)));
     const list = [];
     files.forEach((f, i) => {
       let inst = insts[i];
@@ -168,7 +169,7 @@
         else return;
       }
       if (inst.length < 2 || inst.some(p => p === '_Index' || p === '.pesde')) return;
-      list.push({ path: f.path, inst });
+      list.push({ path: f.path, inst, proj: projs[i] });
     });
     modCache = { files, key: files.length + ':' + M.gen, list };
     return list;
@@ -225,6 +226,7 @@
     const docPath = (() => { const d = Array.from(CE.app.docs.values()).find(x => x.model === model); return d ? d.path : null; })();
     const M = CE.LuauModules;
     const selfInst = docPath && M ? await M.settle(() => M.fileToInst(docPath)) : null;
+    const selfProj = docPath && M ? await M.settle(() => M.projectDirFor(docPath)) : '';
     const client = isClient(selfInst, docPath);
     const doc = (lines) => ({ value: '```luau\n' + lines.join('\n') + '\n```' });
 
@@ -255,10 +257,15 @@
       for (const m of mods) used.set(m.inst[m.inst.length - 1], (used.get(m.inst[m.inst.length - 1]) || 0) + 1);
       for (const m of mods) {
         if (m.path === docPath) continue;
+        if (m.proj !== undefined && selfProj !== undefined && m.proj !== selfProj) continue; // another Rojo project in the folder
         if (client && SERVER_ONLY.has(m.inst[0])) continue;
         const name = m.inst[m.inst.length - 1];
         let base, parts, svcNeeded = null;
-        if (CLIENT_ROOTS.has(m.inst[0]) && m.inst[0] !== 'ReplicatedFirst') {
+        if (selfInst && selfInst[0] !== '@fs' && m.inst.length > selfInst.length && selfInst.every((n, i) => m.inst[i] === n)) {
+          // inside this script (src/server/init.server.luau + src/server/Service.luau): script.Service
+          base = 'script';
+          parts = m.inst.slice(selfInst.length);
+        } else if (CLIENT_ROOTS.has(m.inst[0]) && m.inst[0] !== 'ReplicatedFirst') {
           // StarterPlayerScripts / StarterGui contents are copied into the player at runtime: path from `script`
           if (!selfInst || selfInst[0] !== m.inst[0]) continue;
           let c = 0;

@@ -12,7 +12,7 @@
 <p align="center">
   <a href="Umbra%20Preview.mp4"><img src="docs/preview.webp" width="880" alt="Umbra in action: typed IntelliSense, the Color3 picker, the Markdown preview and themes"></a>
   <br>
-  <a href="Umbra%20Preview.mp4"><b>▶ Watch the full preview</b></a> (56 seconds)
+  <a href="https://youtu.be/UNzuTi4evkU"><b>▶ Watch the full preview</b></a> (56 seconds)
 </p>
 
 ---

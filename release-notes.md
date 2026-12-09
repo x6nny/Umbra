@@ -18,6 +18,12 @@ This update brings Luau's **new type solver** and the official **luau-lsp** lang
 - **Live script edits:** with **Two-Way Sync** turned on in the Rojo plugin's settings, script edits made in Studio show up in Umbra as you make them.
 - **Files changed outside Umbra:** open tabs now reload when a file changes on disk, whether from Studio, Rojo, Script Sync, git or another program. If you have unsaved changes, Umbra asks which version to keep.
 
+### Markdown preview
+
+- **Preview Markdown files:** `Ctrl+Shift+V` opens a preview tab, and `Ctrl+K V` opens a live preview next to the editor that scrolls with it.
+- **Full GitHub look:** tables, code blocks in your theme's colors, alerts, footnotes, emoji, images and `<details>`.
+- **Interactive:** click task checkboxes to tick them off in the file, follow links to other files and headings, copy code with one click, and double-click to jump to the source line.
+
 ### Complete Roblox API
 
 - **Everything from the Roblox docs:** Umbra downloads Roblox's full API dump and docs, so every class, property, method, event, callback and enum is there, including newer ones like `Enum.StepFrequency` and `RunService:BindToSimulation`.

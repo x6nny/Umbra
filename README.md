@@ -27,6 +27,7 @@ Umbra is a desktop code editor for Windows built for writing Roblox games outsid
 - [A quick tour](#a-quick-tour)
 - [Features](#features)
   - [Editor](#editor)
+  - [Markdown preview](#markdown-preview)
   - [Luau](#luau)
   - [luau-lsp and the new type solver](#luau-lsp-and-the-new-type-solver)
   - [Requiring modules and auto import](#requiring-modules-and-auto-import)
@@ -87,6 +88,18 @@ Everything is also in the Command Palette (`Ctrl+Shift+P`).
 - **Search and replace across files** (`Ctrl+Shift+F`), with match case, whole word and regex.
 - **Outline view**, **Problems panel** (`Ctrl+Shift+M`), breadcrumbs, minimap, sticky scroll, bracket-pair colors, multi-cursor and code folding.
 - **Settings page** (`Ctrl+,`) with auto save, format on save, fonts, ligatures, tab size and more.
+
+### Markdown preview
+
+- **Preview tab** (`Ctrl+Shift+V`) or **preview to the side** (`Ctrl+K V`, or the button at the top right of a `.md` file). The side preview updates as you type and scrolls with the editor. Drag its edge to resize.
+- **GitHub-flavored Markdown:** headings, tables, task lists, code blocks colored with your editor theme, GitHub alerts (`> [!NOTE]`, `[!TIP]`, `[!WARNING]`…), footnotes, emoji shortcodes (`:rocket:`), front matter, images from your project, and safe HTML such as `<details>` and `<kbd>`.
+- **Interactive:**
+  - Clicking a task checkbox writes `[x]` or `[ ]` back into the file and saves it, unless the file already had other unsaved changes.
+  - Links work: web links open in your browser, links to other `.md` files open their preview, links to files open them (`file.luau#L10` jumps to the line), and `#heading` links scroll.
+  - Code blocks have a **Copy** button, and `<details>` sections expand.
+  - Double-click any part of the preview to jump to that line in the editor.
+- **Safe:** scripts, event handlers, iframes and `javascript:` links in a file are removed before anything is shown, so it's fine to preview a package's README.
+- **Settings → Files → Markdown: Open .md Files With:** choose to open Markdown files in the editor only, with the preview side by side, or with a preview tab.
 
 ### Luau
 
@@ -294,6 +307,7 @@ Settings → AI (MCP) has copy-paste setup for each app. The server only listens
 | Select Next / All Occurrences | `Ctrl+D` / `Ctrl+Shift+L` |
 | Fold All / Unfold All | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` |
 | Word Wrap | `Alt+Z` |
+| Markdown Preview / Preview to the Side | `Ctrl+Shift+V` / `Ctrl+K V` |
 | Zoom In / Out / Reset | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 | Explorer / Search / Source Control | `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+G` |
 | Toggle Side Bar / Problems | `Ctrl+B` / `Ctrl+Shift+M` |
@@ -378,6 +392,7 @@ src/
   js/roblox-dump.js      downloads the latest Roblox API dump and docs
   js/luau-lsp.js         luau-lsp client (Language Server Protocol)
   js/disksync.js         reloads files changed outside Umbra
+  js/markdown.js         Markdown preview (renderer, sanitizer, side and tab views)
   js/rbxts.js            roblox-ts typings and project loading
   js/rojo.js             Rojo panel
   js/wally.js            Packages panel (Wally and pesde)

@@ -177,7 +177,7 @@
     luauDiagnostics: true, tsTypeCheck: false,
     importEnabled: true, importPrefix: ';', importInList: false, importServiceCase: 'pascal', importModuleCase: 'keep',
     importReference: 'auto', importQuotes: 'double', importModules: true,
-    gitDecorations: true, gitGutter: true, gitSmartCommit: 'ask', gitAutoFetch: false, gitConfirmSync: true, diffSideBySide: true, confirmDelete: true, theme: 'dark-modern', restoreSession: true,
+    gitDecorations: true, gitGutter: true, gitSmartCommit: 'ask', gitAutoFetch: false, gitConfirmSync: true, diffSideBySide: true, confirmDelete: true, theme: 'dark-modern', restoreSession: true, markdownOpen: 'editor',
     rojoAutoStart: false, rojoPort: 34872, rojoWithRbxtsc: true,
     updateCheck: true,
     luauEngine: 'builtin', luauNewSolver: false,
@@ -215,7 +215,8 @@
       { key: 'formatOnSave', title: 'Format On Save', desc: 'Format the file (Luau re-indent / TypeScript formatter) when saving.', type: 'bool' },
       { key: 'newFileLanguage', title: 'New File Language', desc: 'Language for new untitled files.', type: 'select', options: ['luau', 'typescript', 'plaintext'] },
       { key: 'confirmDelete', title: 'Confirm Delete', desc: 'Ask before deleting files from the Explorer.', type: 'bool' },
-      { key: 'restoreSession', title: 'Restore Open Files', desc: 'Reopen your folder and tabs when the editor starts.', type: 'bool' }
+      { key: 'restoreSession', title: 'Restore Open Files', desc: 'Reopen your folder and tabs when the editor starts.', type: 'bool' },
+      { key: 'markdownOpen', title: 'Markdown: Open .md Files With', desc: 'What happens when you open a Markdown file. Ctrl+Shift+V opens a preview tab and Ctrl+K V a preview next to the editor at any time.', type: 'select', options: ['editor', 'side', 'preview'], labels: { editor: 'Editor only', side: 'Editor and preview side by side', preview: 'Editor and a preview tab' } }
     ]],
     ['Languages', [
       { key: 'luauEngine', title: 'Luau: Language Engine', desc: "Built-in is fast and works everywhere. luau-lsp is the official Luau analyzer (real type checking, Rojo-aware); Umbra downloads it for you. Desktop app only.", type: 'select', options: ['builtin', 'luau-lsp'], labels: { builtin: 'Built-in', 'luau-lsp': 'luau-lsp (official Luau analyzer)' } },
@@ -646,6 +647,7 @@
     if (idx >= 0 && opts.besideActive) tabOrder.splice(idx + 1, 0, key); else tabOrder.push(key);
     activate(key, opts.focus !== false);
     if (opts.reveal) revealRange(opts.reveal);
+    CE.emit('file-opened', d, opts);
     return d;
   }
   CE.openNode = openNode;
@@ -1242,6 +1244,8 @@
       const isRoot = n === fs.root;
       ctx.show(e.clientX, e.clientY, [
         n.kind === 'file' ? { label: 'Open', run: () => openNode(n) } : null,
+        n.kind === 'file' && CE.Markdown && CE.Markdown.isMarkdownPath(n.path) ? { label: 'Open Preview', key: 'Ctrl+Shift+V', run: () => CE.Markdown.openPreview(n.path) } : null,
+        n.kind === 'file' && CE.Markdown && CE.Markdown.isMarkdownPath(n.path) ? { label: 'Open Preview to the Side', key: 'Ctrl+K V', run: () => CE.Markdown.togglePreviewSide(n.path) } : null,
         n.kind === 'file' ? '-' : null,
         { label: 'New File…', run: () => startCreate('file', dir) },
         { label: 'New Folder…', run: () => startCreate('directory', dir) },
@@ -1677,6 +1681,8 @@
     cmd('editor.selectAllOccurrences', 'Select All Occurrences', 'Ctrl+Shift+L', editorAction('editor.action.selectHighlights'), { category: 'Selection', editorOnly: true });
     cmd('editor.fold', 'Fold All', 'Ctrl+K Ctrl+0', editorAction('editor.foldAll'), { category: 'View', editorOnly: true });
     cmd('editor.unfold', 'Unfold All', 'Ctrl+K Ctrl+J', editorAction('editor.unfoldAll'), { category: 'View', editorOnly: true });
+    cmd('markdown.preview', 'Markdown: Open Preview', 'Ctrl+Shift+V', () => CE.Markdown && CE.Markdown.openPreview(), { category: 'View' });
+    cmd('markdown.previewSide', 'Markdown: Open Preview to the Side', 'Ctrl+K V', () => CE.Markdown && CE.Markdown.togglePreviewSide(), { category: 'View' });
     cmd('editor.toggleWordWrap', 'Toggle Word Wrap', 'Alt+Z', () => setSetting('wordWrap', settings.wordWrap === 'on' ? 'off' : 'on'), { category: 'View' });
     cmd('editor.toggleMinimap', 'Toggle Minimap', null, () => setSetting('minimap', !settings.minimap), { category: 'View' });
     cmd('editor.fontBigger', 'Editor Font Zoom In', 'Ctrl+=', () => setSetting('fontSize', Math.min(40, +settings.fontSize + 1)), { category: 'View' });
@@ -1803,6 +1809,8 @@
     editor.addCommand(chord(KM.CtrlCmd | KC.KeyK, KM.CtrlCmd | KC.KeyT), () => runCommand('theme.pick'));
     editor.addCommand(chord(KM.CtrlCmd | KC.KeyK, KM.CtrlCmd | KC.KeyS), () => runCommand('view.shortcuts'));
     editor.addCommand(chord(KM.CtrlCmd | KC.KeyK, KC.KeyM), () => runCommand('editor.changeLanguage'));
+    editor.addCommand(chord(KM.CtrlCmd | KC.KeyK, KC.KeyV), () => runCommand('markdown.previewSide'));
+    editor.addCommand(KM.CtrlCmd | KM.Shift | KC.KeyV, () => runCommand('markdown.preview'));
     editor.addCommand(KC.F1, () => runCommand('workbench.commandPalette'));
     editor.addCommand(KM.Shift | KM.Alt | KC.KeyF, () => runCommand('editor.format'));
   }
@@ -1814,7 +1822,7 @@
     ['File', ['file.newFile', 'file.newLuau', 'file.newTS', '-', 'file.openFolder', 'file.openFile', 'recent', '-', 'file.save', 'file.saveAs', 'file.saveAll', 'file.revert', '-', 'settings.open', 'theme.pick', 'theme.openEditor', 'appearance.setBackground', '-', 'editor.close', 'file.closeFolder']],
     ['Edit', ['editor.undo', 'editor.redo', '-', 'editor.find', 'editor.replace', 'view.search', '-', 'editor.toggleComment', 'editor.blockComment', 'editor.format', 'editor.trimWhitespace', '-', 'editor.rename']],
     ['Selection', ['editor.selectAll', 'editor.copyLineDown', 'editor.moveLineUp', 'editor.moveLineDown', '-', 'editor.addCursorAbove', 'editor.addCursorBelow', 'editor.selectNextOccurrence', 'editor.selectAllOccurrences']],
-    ['View', ['workbench.commandPalette', '-', 'view.explorer', 'view.search', 'view.outline', 'view.themes', 'view.problems', '-', 'view.toggleSidebar', 'editor.toggleMinimap', 'editor.toggleWordWrap', '-', 'editor.fontBigger', 'editor.fontSmaller', 'editor.fontReset', '-', 'editor.fold', 'editor.unfold']],
+    ['View', ['workbench.commandPalette', '-', 'view.explorer', 'view.search', 'view.outline', 'view.themes', 'view.problems', '-', 'view.toggleSidebar', 'editor.toggleMinimap', 'editor.toggleWordWrap', '-', 'markdown.preview', 'markdown.previewSide', '-', 'editor.fontBigger', 'editor.fontSmaller', 'editor.fontReset', '-', 'editor.fold', 'editor.unfold']],
     ['Go', ['workbench.quickOpen', 'editor.gotoLine', 'editor.gotoSymbol', '-', 'editor.gotoDefinition', 'editor.peekDefinition', 'editor.findReferences', '-', 'editor.nextTab', 'editor.prevTab', 'editor.reopenClosed']],
     ['Help', ['view.welcome', 'view.shortcuts', '-', 'rbxts.reload', 'app.reload', window.nativeApp ? 'app.devtools' : null, '-', 'app.checkUpdates', 'about']]
   ];

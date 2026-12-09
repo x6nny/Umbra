@@ -140,6 +140,7 @@
 
       <section id="editor-area">
         <div id="tabs-bar"><div id="tabs"></div><div id="tabs-actions">
+          <button id="md-preview-btn" class="hidden" data-cmd="markdown.previewSide" title="Open Preview to the Side (Ctrl+K V)"><svg viewBox="0 0 16 16"><path d="M1.5 3.5h13v9h-13zM8 3.5v9" fill="none" stroke="currentColor"/><path d="M9.8 6h3M9.8 8h3M9.8 10h2" stroke="currentColor" stroke-linecap="round"/></svg></button>
           <button data-cmd="editor.toggleWordWrap" title="Toggle Word Wrap (Alt+Z)"><svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h10a2 2 0 0 1 0 4H8m1.5-1.5L8 12l1.5 1.5M2 12h3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <button data-cmd="editor.format" title="Format Document (Shift+Alt+F)"><svg viewBox="0 0 16 16"><path d="M2 3h12M5 6.5h9M5 10h9M2 13.5h12" stroke="currentColor" stroke-linecap="round"/></svg></button>
         </div></div>
@@ -154,6 +155,7 @@
           <div id="page-wally" class="page"></div>
           <div id="page-diff" class="page"></div>
           <div id="page-package" class="page"></div>
+          <div id="page-markdown" class="page"></div>
           <div id="loading" class="page visible"><div class="loading-inner"><div class="spinner"></div><div id="loading-text">Loading editor…</div></div></div>
         </div>
         <div id="panel">
@@ -224,6 +226,7 @@
   <script src="src/js/roblox-dump.js"></script>
   <script src="src/js/luau-lsp.js"></script>
   <script src="src/js/disksync.js"></script>
+  <script src="src/js/markdown.js"></script>
   <script>
     (function () {
       var VERSION = '0.52.2';

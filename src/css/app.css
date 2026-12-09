@@ -875,3 +875,84 @@ body.glass .cp-pop { background: color-mix(in srgb, var(--widget) 86%, transpare
 .rojo-card.sync .small { margin-top: 6px; }
 .sb-list { margin: 8px 0; max-height: 180px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,.2); font: 12px/1.5 var(--mono, Consolas, monospace); }
 .sb-rm { color: #f85149; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------------- Markdown preview ---------------- */
+#tabs-actions button.hidden { display: none; }
+#tabs-actions button.on { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--tabActiveFg); }
+#md-side { position: absolute; top: 0; right: 0; bottom: 0; width: 50%; display: none; flex-direction: column; background: var(--editor); color: var(--editorFg); border-left: 1px solid var(--border); z-index: 2; }
+#md-side.visible { display: flex; }
+#md-side .md-side-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
+#md-side .md-side-resize:hover, body.md-resizing #md-side .md-side-resize { background: var(--accent); opacity: .6; }
+body.md-resizing { cursor: col-resize; user-select: none; }
+body.md-resizing #monaco-host, body.md-resizing #md-side .md-side-host { pointer-events: none; }
+#md-side .md-side-bar { display: flex; align-items: center; gap: 2px; height: 26px; flex: none; padding: 0 6px 0 10px; border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--muted); }
+#md-side .md-side-title { display: flex; align-items: center; gap: 6px; flex: 1; text-transform: uppercase; letter-spacing: .04em; }
+#md-side .md-side-title svg { width: 14px; height: 14px; }
+#md-side .md-side-btn { width: 22px; height: 20px; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: var(--editorFg); }
+#md-side .md-side-btn svg { width: 14px; height: 14px; }
+#md-side .md-side-btn:hover { background: color-mix(in srgb, var(--editorFg) 12%, transparent); }
+#md-side .md-side-host { flex: 1; min-height: 0; position: relative; }
+.md-view { position: absolute; inset: 0; overflow: auto; user-select: text; }
+#page-markdown .md-view { position: absolute; inset: 0; }
+
+.md-body { max-width: 900px; margin: 0 auto; padding: 24px 32px 80px; font: 14.5px/1.65 var(--ui-font); color: var(--editorFg); word-wrap: break-word; }
+.md-tab .md-body { padding-top: 32px; }
+.md-body > :first-child { margin-top: 0 !important; }
+.md-body p, .md-body blockquote, .md-body ul, .md-body ol, .md-body dl, .md-body table, .md-body pre, .md-body details, .md-body .md-code, .md-body .md-alert { margin: 0 0 14px; }
+.md-body h1, .md-body h2, .md-body h3, .md-body h4, .md-body h5, .md-body h6 { position: relative; margin: 26px 0 14px; font-weight: 600; line-height: 1.25; color: var(--tabActiveFg); }
+.md-body h1 { font-size: 2em; padding-bottom: .3em; border-bottom: 1px solid var(--border); }
+.md-body h2 { font-size: 1.5em; padding-bottom: .3em; border-bottom: 1px solid var(--border); }
+.md-body h3 { font-size: 1.25em; } .md-body h4 { font-size: 1em; } .md-body h5 { font-size: .875em; } .md-body h6 { font-size: .85em; color: var(--muted); }
+.md-body .md-anchor { position: absolute; left: -1.1em; padding-right: .3em; color: var(--muted); text-decoration: none; opacity: 0; font-weight: 400; }
+.md-body h1:hover .md-anchor, .md-body h2:hover .md-anchor, .md-body h3:hover .md-anchor, .md-body h4:hover .md-anchor, .md-body h5:hover .md-anchor, .md-body h6:hover .md-anchor { opacity: 1; }
+.md-body a { color: color-mix(in srgb, var(--accent) 70%, var(--editorFg)); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.md-body a:hover { text-decoration-color: currentColor; }
+.md-body a.md-anchor, .md-body .md-fnref a, .md-body a.md-fn-back { text-decoration: none; }
+.md-body strong { font-weight: 600; color: var(--tabActiveFg); }
+.md-body hr { height: 3px; margin: 22px 0; border: 0; background: var(--border); }
+.md-body blockquote { padding: 0 1em; color: var(--muted); border-left: 3px solid color-mix(in srgb, var(--editorFg) 25%, transparent); }
+.md-body ul, .md-body ol { padding-left: 2em; }
+.md-body ul ul, .md-body ul ol, .md-body ol ol, .md-body ol ul { margin-bottom: 0; }
+.md-body li + li { margin-top: .25em; }
+.md-body li > p { margin: .4em 0; }
+.md-body ul.md-tasks, .md-body ol.md-tasks { padding-left: 1.4em; }
+.md-body li.md-task-item { list-style: none; }
+.md-body li.md-task-item > ul, .md-body li.md-task-item > ol { padding-left: 1.6em; }
+.md-body input.md-task { width: 15px; height: 15px; margin: 0 .45em .2em -1.45em; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
+.md-body li.md-task-item:has(> input.md-task:checked) { color: var(--muted); }
+.md-body input[type=checkbox]:disabled { opacity: .7; }
+.md-body code { padding: .15em .4em; border-radius: 5px; background: color-mix(in srgb, var(--editorFg) 11%, transparent); font: .88em/1.4 var(--mono-font); }
+.md-body kbd { display: inline-block; padding: 2px 6px; font: 11.5px/1.2 var(--mono-font); border: 1px solid color-mix(in srgb, var(--editorFg) 25%, transparent); border-bottom-width: 2px; border-radius: 5px; background: color-mix(in srgb, var(--editorFg) 6%, transparent); }
+.md-body mark { background: color-mix(in srgb, #d29922 40%, transparent); color: inherit; padding: 0 .15em; border-radius: 3px; }
+.md-body .md-code { position: relative; border-radius: 8px; background: color-mix(in srgb, var(--editorFg) 6%, var(--editor)); border: 1px solid var(--border); overflow: hidden; }
+.md-body .md-code-bar { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 6px 0 12px; font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.md-body .md-code-bar .md-lang { text-transform: lowercase; }
+.md-body .md-copy { padding: 2px 10px; border-radius: 5px; font-size: 11.5px; color: var(--editorFg); background: transparent; opacity: .75; cursor: pointer; }
+.md-body .md-copy:hover { opacity: 1; background: color-mix(in srgb, var(--editorFg) 12%, transparent); }
+.md-body .md-copy.done { opacity: 1; color: #3fb950; }
+.md-body pre { margin: 0; padding: 12px 14px; overflow: auto; font: 13px/1.5 var(--mono-font); tab-size: 4; }
+.md-body pre code { padding: 0; background: none; border-radius: 0; font: inherit; white-space: pre; }
+.md-body table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.md-body th, .md-body td { padding: 6px 13px; border: 1px solid var(--border); }
+.md-body th { font-weight: 600; background: color-mix(in srgb, var(--editorFg) 5%, transparent); }
+.md-body tbody tr:nth-child(2n) { background: color-mix(in srgb, var(--editorFg) 3%, transparent); }
+.md-body table.md-front { font-size: 12.5px; }
+.md-body img { max-width: 100%; border-radius: 4px; vertical-align: middle; }
+.md-body img.md-missing { min-width: 24px; min-height: 18px; outline: 1px dashed #f85149; }
+.md-body details { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.md-body details[open] { padding-bottom: 2px; }
+.md-body summary { cursor: pointer; font-weight: 600; margin: 0 -2px; padding: 2px; }
+.md-body details[open] > summary { margin-bottom: 8px; }
+.md-body sup.md-fnref a { padding: 0 .1em; }
+.md-body .md-footnotes { margin-top: 30px; font-size: .9em; color: var(--muted); }
+.md-body .md-footnotes hr { height: 1px; }
+.md-body .md-fn-back { font-family: var(--mono-font); }
+.md-body .md-alert { padding: 8px 16px; border-left: 3px solid var(--alert); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--alert) 7%, transparent); }
+.md-body .md-alert > :last-child { margin-bottom: 4px; }
+.md-body .md-alert-title { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px !important; font-weight: 600; color: var(--alert); }
+.md-body .md-alert-note { --alert: #4493f8; } .md-body .md-alert-tip { --alert: #3fb950; } .md-body .md-alert-important { --alert: #ab7df8; }
+.md-body .md-alert-warning { --alert: #d29922; } .md-body .md-alert-caution { --alert: #f85149; }
+.md-body .md-empty { color: var(--muted); text-align: center; margin-top: 60px; }
+.md-body .md-flash { animation: md-flash 1.2s ease; }
+@keyframes md-flash { 0%, 40% { background: color-mix(in srgb, var(--accent) 22%, transparent); } 100% { background: transparent; } }
+:root[data-theme-type=light] .md-body .md-alert-warning { --alert: #9a6700; }

@@ -326,10 +326,10 @@ function createWindow() {
     minHeight: 400,
     title: 'Umbra',
     icon: path.join(ROOT, 'src', 'icon.png'),
-    backgroundColor: '#1f1f1f',
+    backgroundColor: '#141415',   // the loading screen's color, so nothing flashes before it paints
     show: false,
     titleBarStyle: 'hidden',
-    titleBarOverlay: process.platform === 'darwin' ? undefined : { color: '#181818', symbolColor: '#cccccc', height: 31 },
+    titleBarOverlay: process.platform === 'darwin' ? undefined : { color: '#1d1d1f', symbolColor: '#8c8c8f', height: 31 },
     trafficLightPosition: { x: 12, y: 9 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

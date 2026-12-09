@@ -30,6 +30,10 @@ This update brings Luau's **new type solver** and the official **luau-lsp** lang
 - **Stays current:** it checks for a new Roblox version every few hours and keeps a copy for offline use. **Roblox: Update API Data** refreshes it now, and Settings → Languages → Roblox API shows the version.
 - **Better docs:** enum hovers show their description and values, and deprecated members are crossed out in completions.
 
+### Loading screen
+
+- Umbra now opens with a loading screen in its gray-and-black look. It shows what it's doing (loading the editor, opening your project) and fades into the editor when everything is ready, so you no longer see the window build itself piece by piece.
+
 ### Fixes
 
 - The update window now scales to long release notes and scrolls them inside the window.

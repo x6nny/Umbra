@@ -5,9 +5,79 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Umbra</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230078D4'/%3E%3Cpath d='M12 10l-6 6 6 6M20 10l6 6-6 6' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <style>
+    /* Loading screen: inline so it paints before anything else, in the installer's gray/black */
+    #splash { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(120% 90% at 50% 0%, #232325 0%, #141415 55%, #0f0f10 100%); color: #ededed;
+      font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; user-select: none; cursor: default;
+      transition: opacity .32s ease, transform .32s ease; }
+    #splash .sp-drag { position: absolute; top: 0; left: 0; right: 0; height: 32px; -webkit-app-region: drag; }
+    #splash .sp-center { display: flex; flex-direction: column; align-items: center; animation: sp-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+    #splash .sp-logo { width: 88px; height: 88px; border-radius: 20px; filter: drop-shadow(0 10px 28px rgba(0, 0, 0, .55)); }
+    #splash .sp-name { margin-top: 18px; font-size: 30px; font-weight: 600; letter-spacing: .01em; }
+    #splash .sp-bar { position: relative; width: 220px; height: 3px; margin-top: 26px; border-radius: 3px; background: #2a2a2d; overflow: hidden; }
+    #splash .sp-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: #ededed; transition: width .45s cubic-bezier(.3, .7, .3, 1); }
+    #splash .sp-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .85), transparent); transform: translateX(-100%); animation: sp-shine 1.3s ease-in-out infinite; }
+    #splash .sp-step { margin-top: 12px; min-height: 18px; font-size: 12.5px; color: #8c8c8f; text-align: center; max-width: 440px; line-height: 1.55; }
+    #splash .sp-step b { color: #ededed; font-weight: 600; }
+    #splash .sp-foot { position: absolute; bottom: 18px; font-size: 11.5px; color: #5c5c60; }
+    #splash.sp-failed .sp-bar { display: none; }
+    #splash.sp-failed .sp-step { color: #c9c9cc; font-size: 13px; }
+    #splash.sp-out { opacity: 0; transform: scale(1.015); pointer-events: none; }
+    @keyframes sp-in { from { opacity: 0; transform: translateY(8px); } }
+    @keyframes sp-shine { to { transform: translateX(100%); } }
+    @media (prefers-reduced-motion: reduce) { #splash, #splash .sp-center, #splash .sp-fill, #splash .sp-fill::after { animation: none; transition: opacity .2s; } #splash.sp-out { transform: none; } }
+  </style>
   <link rel="stylesheet" href="src/css/app.css">
 </head>
-<body>
+<body class="splashing">
+  <div id="splash" role="status" aria-label="Loading Umbra">
+    <div class="sp-drag"></div>
+    <div class="sp-center">
+      <img class="sp-logo" src="src/icon.png" alt="">
+      <div class="sp-name">Umbra</div>
+      <div class="sp-bar"><div class="sp-fill"></div></div>
+      <div class="sp-step">Starting…</div>
+    </div>
+    <div class="sp-foot"></div>
+  </div>
+  <script>
+    // Loading screen controller: Splash.step(percent, text), Splash.done(), Splash.fail(html)
+    (function () {
+      var el = document.getElementById('splash'), fill = el.querySelector('.sp-fill'), stepEl = el.querySelector('.sp-step');
+      var started = Date.now(), finished = false, failed = false, pct = 0;
+      function step(p, text) {
+        if (finished || failed) return;
+        if (p > pct) { pct = p; fill.style.width = p + '%'; }
+        if (text) stepEl.textContent = text;
+      }
+      function done() {
+        if (finished || failed) return;
+        finished = true;
+        // never flash: stay up for at least a moment
+        var wait = Math.max(0, 550 - (Date.now() - started));
+        setTimeout(function () {
+          pct = 100; fill.style.width = '100%'; stepEl.textContent = 'Ready';
+          setTimeout(function () {
+            document.body.classList.remove('splashing');
+            if (window.CE && CE.onSplashHidden) CE.onSplashHidden();
+            el.classList.add('sp-out');
+            setTimeout(function () { el.remove(); }, 380);
+          }, 220);
+        }, wait);
+      }
+      function fail(html) {
+        failed = true;
+        el.classList.add('sp-failed');
+        stepEl.innerHTML = html;
+      }
+      window.Splash = { step: step, done: done, fail: fail, get visible() { return !!el.isConnected && !el.classList.contains('sp-out'); } };
+      step(8, 'Starting…');
+      // if something goes wrong while starting, don't block the window forever
+      setTimeout(function () { if (!failed) done(); }, 30000);
+      if (window.nativeUpdate && nativeUpdate.info) nativeUpdate.info().then(function (i) { if (i && i.version) el.querySelector('.sp-foot').textContent = 'Version ' + i.version; }).catch(function () {});
+    })();
+  </script>
   <div id="wallpaper"></div>
   <div id="app">
     <header id="titlebar">
@@ -156,7 +226,6 @@
           <div id="page-diff" class="page"></div>
           <div id="page-package" class="page"></div>
           <div id="page-markdown" class="page"></div>
-          <div id="loading" class="page visible"><div class="loading-inner"><div class="spinner"></div><div id="loading-text">Loading editor…</div></div></div>
         </div>
         <div id="panel">
           <div class="panel-header">
@@ -233,9 +302,7 @@
       var LOCAL = 'node_modules/monaco-editor/min/vs';
       var CDN = 'https://cdn.jsdelivr.net/npm/monaco-editor@' + VERSION + '/min/vs';
       function fail() {
-        document.getElementById('loading-text').innerHTML =
-          'Could not load the editor engine (Monaco).<br>Connect to the internet once, or run <b>Start Umbra.bat</b> to install it locally.';
-        document.querySelector('#loading .spinner').style.display = 'none';
+        window.Splash.fail('Could not load the editor engine (Monaco).<br>Connect to the internet once, or run <b>Start Umbra.bat</b> to install it locally.');
       }
       function start(base) {
         if (/^https?:/.test(base)) {
@@ -249,7 +316,12 @@
           };
         }
         window.require.config({ paths: { vs: base } });
-        window.require(['vs/editor/editor.main'], function () { window.CE.boot(window.monaco); }, fail);
+        window.Splash.step(30, 'Loading the editor engine…');
+        window.require(['vs/editor/editor.main'], function () {
+          window.Splash.step(58, 'Setting up Luau and Roblox tools…');
+          // let the new text paint before the heavy setup work
+          setTimeout(function () { window.CE.boot(window.monaco); }, 16);
+        }, fail);
       }
       function load(base, onError) {
         var s = document.createElement('script');

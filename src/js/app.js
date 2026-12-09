@@ -423,7 +423,10 @@
       if (window.nativeApp && window.nativeApp.setTitleBarOverlay) {
         let color = t.ui.titleBar.slice(0, 7);
         if (settings.glass) color = wallpaperMode() === 'gradient' ? t.ui.editor.slice(0, 7) : wallpaperMode() === 'none' ? t.ui.editor.slice(0, 7) : '#00000000';
-        window.nativeApp.setTitleBarOverlay({ color, symbolColor: t.ui.titleBarFg.slice(0, 7) });
+        const overlay = { color, symbolColor: t.ui.titleBarFg.slice(0, 7) };
+        // while the loading screen is up, the window controls keep its colors
+        if (document.body.classList.contains('splashing')) CE.pendingOverlay = overlay;
+        else window.nativeApp.setTitleBarOverlay(overlay);
       }
       const meta = document.querySelector('meta[name=theme-color]') || Object.assign(document.head.appendChild(document.createElement('meta')), { name: 'theme-color' });
       meta.content = t.ui.titleBar.slice(0, 7);
@@ -2664,7 +2667,13 @@
       deleteNode, onPathRenamed, openFolder, openPage, saveAll, anyDirty, saveSession
     };
     CE.emit('ready');
-    $('#loading').classList.remove('visible');
+    CE.onSplashHidden = () => {
+      if (CE.pendingOverlay && window.nativeApp && window.nativeApp.setTitleBarOverlay) window.nativeApp.setTitleBarOverlay(CE.pendingOverlay);
+      CE.pendingOverlay = null;
+    };
+    const splash = window.Splash || { step() {}, done() {} };
+    try {
+    splash.step(74, 'Restoring your workspace…');
 
     // ---- restore ----
     const session = settings.restoreSession ? store.get('session', null) : null;
@@ -2673,6 +2682,7 @@
     if (last && settings.restoreSession) {
       if (!last.needsPermission) {
         try {
+          splash.step(86, 'Opening ' + (last.name || 'your folder') + '…');
           const root = await fs.restore(last);
           if (root) await useRoot(root, session);
         } catch (e) { lastFolderInfo = last; }
@@ -2689,6 +2699,9 @@
       if (p) await openOSPath(p);
     }
     if (fs.kind === 'readonly') toast('Your browser does not support saving to folders. Files will download instead. Use Chrome/Edge or the desktop app for full support.', 'warn', 8000);
+    } finally {
+      splash.done();
+    }
   };
 
   CE.getDocs = () => docs;

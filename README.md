@@ -5,9 +5,6 @@ A rewrite of [Umbra](https://github.com/x6nny/Umbra), the code editor for Roblox
 [GPUI Kit](https://gpui-kit.com) components. It is a native app with no browser engine inside,
 so it starts fast and uses far less memory than the Electron version.
 
-This is a separate project. It doesn't touch the Electron Umbra or its settings, and the two can
-be installed side by side.
-
 ![Umbra GPUI](docs/screenshot.png)
 
 ## Build and run (Windows)

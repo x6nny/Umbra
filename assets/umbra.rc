@@ -1,0 +1,24 @@
+// Windows resources for umbra.exe: the icon (Explorer, taskbar) and file version info.
+1 ICON "icon.ico"
+
+1 VERSIONINFO
+FILEVERSION UMBRA_VER
+PRODUCTVERSION UMBRA_VER
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Umbra"
+      VALUE "FileDescription", "Umbra"
+      VALUE "ProductName", "Umbra"
+      VALUE "OriginalFilename", "umbra.exe"
+      VALUE "FileVersion", UMBRA_VER_STR
+      VALUE "ProductVersion", UMBRA_VER_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

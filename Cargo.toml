@@ -1,0 +1,40 @@
+[package]
+name = "umbra"
+version = "0.1.0"
+edition = "2024"
+description = "Umbra: a code editor for Roblox, built with GPUI"
+
+[dependencies]
+gpui-kit = { version = "=0.13.0", features = ["tree-sitter-lua", "tree-sitter-toml", "tree-sitter-markdown", "tree-sitter-typescript", "tree-sitter-javascript", "tree-sitter-yaml", "tree-sitter-bash"] }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+smol = "2"
+dirs = "6"
+lsp-types = { version = "=0.97.0", features = ["proposed"] }
+notify = "8"
+tree-sitter-luau = "1.2"
+regex = "1"
+ignore = "0.4"
+similar = "2"
+flate2 = "1"
+trash = "5"
+
+[dev-dependencies]
+tree-sitter = "0.27"
+
+[build-dependencies]
+# The app icon and version info in umbra.exe (Windows).
+embed-resource = "3"
+
+[profile.dev]
+opt-level = 1
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

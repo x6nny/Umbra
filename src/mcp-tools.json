@@ -1,0 +1,489 @@
+[
+ {
+  "name": "get_workspace",
+  "title": "Get workspace",
+  "description": "Get the folder open in Umbra, its project type (Rojo / roblox-ts), the open tabs (with unsaved state), the active file and Rojo status. Call this first.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "list_files",
+  "title": "List files",
+  "description": "List files in the open project. Skips node_modules and .git. Use pattern to filter, e.g. \"*.luau\" or \"server\".",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "Folder to list, relative to the project root. Default: the root."
+    },
+    "pattern": {
+     "type": "string",
+     "description": "Optional filter: a glob like *.luau or text the path must contain."
+    },
+    "recursive": {
+     "type": "boolean",
+     "description": "List subfolders too (default true)."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "read_file",
+  "title": "Read file",
+  "description": "Read a file from the project. If the file is open in the editor, returns the current (possibly unsaved) text. Lines are numbered from 1.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "File path relative to the project root."
+    },
+    "start_line": {
+     "type": "integer",
+     "description": "First line to return (1-based)."
+    },
+    "end_line": {
+     "type": "integer",
+     "description": "Last line to return (inclusive)."
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "write_file",
+  "title": "Write file",
+  "description": "Create or overwrite a file with the given content (parent folders are created). If the file is open, the editor is updated too (the user can undo with Ctrl+Z). The file is saved to disk.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "File path relative to the project root."
+    },
+    "content": {
+     "type": "string",
+     "description": "Full new file content."
+    }
+   },
+   "required": [
+    "path",
+    "content"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "destructiveHint": true
+  }
+ },
+ {
+  "name": "edit_file",
+  "title": "Edit file",
+  "description": "Replace exact text in a file. old_text must match exactly once unless replace_all is true. Prefer this over write_file for small changes. The file is saved to disk.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "File path relative to the project root."
+    },
+    "old_text": {
+     "type": "string",
+     "description": "Exact text to find (include enough context to be unique)."
+    },
+    "new_text": {
+     "type": "string",
+     "description": "Replacement text."
+    },
+    "replace_all": {
+     "type": "boolean",
+     "description": "Replace every occurrence."
+    }
+   },
+   "required": [
+    "path",
+    "old_text",
+    "new_text"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "destructiveHint": true
+  }
+ },
+ {
+  "name": "delete_path",
+  "title": "Delete file or folder",
+  "description": "Delete a file or folder in the project (moved to the Recycle Bin).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "Path relative to the project root."
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "destructiveHint": true
+  }
+ },
+ {
+  "name": "rename_path",
+  "title": "Rename file or folder",
+  "description": "Rename a file or folder in place (same parent folder).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "Path relative to the project root."
+    },
+    "new_name": {
+     "type": "string",
+     "description": "New name (no slashes)."
+    }
+   },
+   "required": [
+    "path",
+    "new_name"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "destructiveHint": true
+  }
+ },
+ {
+  "name": "search",
+  "title": "Search in files",
+  "description": "Search text across the project (like Ctrl+Shift+F). Returns matching lines with file and line number.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "query": {
+     "type": "string",
+     "description": "Text or regular expression to find."
+    },
+    "regex": {
+     "type": "boolean",
+     "description": "Treat query as a regular expression."
+    },
+    "case_sensitive": {
+     "type": "boolean",
+     "description": "Match case."
+    },
+    "include": {
+     "type": "string",
+     "description": "Only search paths containing this text (comma-separated list allowed)."
+    },
+    "max_results": {
+     "type": "integer",
+     "description": "Maximum matches to return (default 200)."
+    }
+   },
+   "required": [
+    "query"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "get_diagnostics",
+  "title": "Get problems",
+  "description": "Get errors and warnings (Luau syntax checks, TypeScript/roblox-ts type errors) for one file or for all open/loaded files.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "Optional file path. Omit to get all problems."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "get_type_info",
+  "title": "Get type info",
+  "description": "Get the inferred Luau type / signature for the identifier at a position in a .lua/.luau file (same as hovering in the editor).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "File path."
+    },
+    "line": {
+     "type": "integer",
+     "description": "Line (1-based)."
+    },
+    "column": {
+     "type": "integer",
+     "description": "Column (1-based)."
+    }
+   },
+   "required": [
+    "path",
+    "line",
+    "column"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "get_editor_state",
+  "title": "Get editor state",
+  "description": "Get what the user is looking at: the active file, cursor position, selected text and open tabs.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "open_in_editor",
+  "title": "Open in editor",
+  "description": "Open a file in the editor for the user, optionally jumping to a line/column.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "File path."
+    },
+    "line": {
+     "type": "integer",
+     "description": "Line to reveal (1-based)."
+    },
+    "column": {
+     "type": "integer",
+     "description": "Column (1-based)."
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "format_file",
+  "title": "Format file",
+  "description": "Format a file with the editor formatter (Luau re-indent / TypeScript formatter) and save it.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "File path."
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "git_status",
+  "title": "Git status",
+  "description": "Get the git status of the project: branch, upstream, commits ahead/behind, and the staged, unstaged/untracked and conflicted files.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "git_diff",
+  "title": "Git diff",
+  "description": "Get a unified diff of uncommitted changes (working tree vs index, or staged vs HEAD with staged=true), optionally for one file.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "File path (optional; default: all files)."
+    },
+    "staged": {
+     "type": "boolean",
+     "description": "Diff staged changes instead of unstaged ones."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "git_log",
+  "title": "Git log",
+  "description": "List recent commits (short hash, date, author, subject).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "max_count": {
+     "type": "integer",
+     "description": "How many commits (default 20, max 200)."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "git_commit",
+  "title": "Git commit",
+  "description": "Commit the staged changes with a message. With stage_all=true, stages every change (including new files) first. Does not push.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "message": {
+     "type": "string",
+     "description": "Commit message."
+    },
+    "stage_all": {
+     "type": "boolean",
+     "description": "Stage all changes before committing."
+    }
+   },
+   "required": [
+    "message"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "rojo_status",
+  "title": "Rojo status",
+  "description": "Get Rojo status: installed version, project files, and whether `rojo serve` is running (and on which port).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "rojo_serve",
+  "title": "Start Rojo",
+  "description": "Start `rojo serve` for the project so Roblox Studio can connect with the Rojo plugin. Also starts the roblox-ts compiler in watch mode for roblox-ts projects.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project file, e.g. default.project.json (default: auto)."
+    },
+    "port": {
+     "type": "integer",
+     "description": "Port (default 34872)."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "rojo_stop",
+  "title": "Stop Rojo",
+  "description": "Stop `rojo serve` (and the roblox-ts watcher if running).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "rojo_build",
+  "title": "Build place/model file",
+  "description": "Run `rojo build` to produce a place or model file (.rbxl, .rbxlx, .rbxm, .rbxmx) in the project folder.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "output": {
+     "type": "string",
+     "description": "Output file path relative to the project, e.g. build/game.rbxl."
+    },
+    "project": {
+     "type": "string",
+     "description": "Project file (default: auto)."
+    }
+   },
+   "required": [
+    "output"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "rojo_get_logs",
+  "title": "Rojo logs",
+  "description": "Get recent output from Rojo / the roblox-ts compiler (useful to see sync or compile errors).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "max_lines": {
+     "type": "integer",
+     "description": "Lines to return (default 100)."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ }
+]

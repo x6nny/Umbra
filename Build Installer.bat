@@ -5,53 +5,55 @@ cd /d "%~dp0"
 
 echo.
 echo  ==============================================
-echo    Umbra - build the Windows installer
+echo    Umbra (GPUI) - build the Windows installer
 echo  ==============================================
 echo.
 
-where node >nul 2>nul
+where cargo >nul 2>nul
 if errorlevel 1 (
-  echo  Node.js is not installed. Get the LTS version from https://nodejs.org
-  echo  then run this file again.
-  start "" "https://nodejs.org"
-  pause
-  exit /b 1
-)
-for /f "tokens=1 delims=v." %%a in ('node -v') do set NODE_MAJOR=%%a
-if %NODE_MAJOR% LSS 18 (
-  echo  Your Node.js is too old ^(need version 18 or newer^). Update it from https://nodejs.org
+  echo  Rust is not installed. Get it from https://rustup.rs then run this file again.
+  start "" "https://rustup.rs"
   pause
   exit /b 1
 )
 
-echo  [1/4] Installing the build tools ^(the first time takes a few minutes^)...
-call npm install --no-audit --no-fund
-if errorlevel 1 goto :fail
-if not exist "node_modules\electron\dist\electron.exe" (
-  echo        Downloading Electron...
-  call node node_modules\electron\install.js
-  if errorlevel 1 goto :fail
+rem Inno Setup's compiler (ISCC.exe): PATH, then the usual install folders.
+set "ISCC="
+for %%I in (ISCC.exe) do if not "%%~$PATH:I"=="" set "ISCC=%%~$PATH:I"
+if not defined ISCC if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+if not defined ISCC if exist "%LocalAppData%\Programs\Inno Setup 6\ISCC.exe" set "ISCC=%LocalAppData%\Programs\Inno Setup 6\ISCC.exe"
+if not defined ISCC (
+  echo  Inno Setup 6 is not installed. It makes the installer.
+  echo  Install it with:  winget install JRSoftware.InnoSetup
+  echo  or download it from https://jrsoftware.org/isdl.php , then run this file again.
+  start "" "https://jrsoftware.org/isdl.php"
+  pause
+  exit /b 1
 )
 
+rem The version comes from Cargo.toml.
+set "VERSION="
+for /f "tokens=2 delims== " %%v in ('findstr /b /c:"version = " Cargo.toml') do if not defined VERSION set "VERSION=%%~v"
+if not defined VERSION set "VERSION=0.1.0"
+echo  Version %VERSION%
+
 echo.
-echo  [2/4] Packing Umbra into Umbra.exe...
-call npm run pack
+echo  [1/2] Building umbra.exe (release; the first build takes 10-20 minutes)...
+cargo build --release
 if errorlevel 1 goto :fail
 
 echo.
-echo  [3/4] Building the installer...
-call node build\make-installer.js
-if errorlevel 1 (
-  echo.
-  echo  The custom installer couldn't be built ^(see above^). Making the standard installer instead...
-  call npm run dist:nsis
-  if errorlevel 1 goto :fail
-)
+echo  [2/2] Building the installer...
+"%ISCC%" /Qp /DAppVersion=%VERSION% installer\umbra.iss
+if errorlevel 1 goto :fail
 
 echo.
-echo  [4/4] Done!
-for %%f in ("dist\Umbra-Setup-*.exe") do echo        Installer: %%~ff
-echo        App folder: %~dp0dist\win-unpacked\Umbra.exe
+echo  Done!  dist\Umbra-GPUI-Setup-%VERSION%.exe
+echo.
+echo  To publish an update: raise "version" in Cargo.toml, run this file, then attach
+echo  dist\Umbra-GPUI-Setup-x.y.z.exe to a GitHub release tagged vx.y.z in the update
+echo  repository (Settings, Updates). Installed copies find it and update themselves.
 echo.
 if /i "%~1"=="/nopause" exit /b 0
 explorer "%~dp0dist"
@@ -60,7 +62,6 @@ exit /b 0
 
 :fail
 echo.
-echo  The build failed - see the messages above.
-echo  If it mentions "symbolic link" or "winCodeSign", run this file once as administrator.
-if /i not "%~1"=="/nopause" pause
+echo  The build failed (see above).
+pause
 exit /b 1

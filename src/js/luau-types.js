@@ -419,12 +419,100 @@
       member.params = (e.params || []).map(p => ({ name: p.split(':')[0].trim(), type: parseTypeString(p.split(':').slice(1).join(':') || 'any') }));
     } else {
       const pm = /^\((.*)\)(?:\s*->\s*(.*))?$/.exec(e.sig);
-      member.params = (e.params || []).map(p => { const nm = p.split(':')[0].trim(); return { name: nm.replace(/\?$/, ''), type: parseTypeString(p.split(':').slice(1).join(':') || 'any'), optional: /\?\s*$/.test(p) }; });
+      member.params = (e.params || []).map(p => { const nm = p.split(':')[0].trim(); return { name: nm.replace(/\?$/, ''), type: parseTypeString(p.split(':').slice(1).join(':') || 'any'), optional: /\?\s*$/.test(p) || /\?$/.test(nm) }; });
       member.ret = pm && pm[2] ? parseTypeString(pm[2]) : NIL;
     }
     return member;
   }
-  function db() { if (!DB) DB = buildDB(); return DB; }
+  function db() { if (!DB) { DB = buildDB(); if (DUMP) mergeDump(DB, DUMP); } return DB; }
+
+  // ---------------- the live Roblox API dump (roblox-dump.js) ----------------
+  let DUMP = null;
+  /** Roblox API dump type -> engine type */
+  function dumpType(vt) {
+    if (!vt) return ANY;
+    let name = String(vt.Name || '');
+    const nullable = /\?$/.test(name);
+    name = name.replace(/\?$/, '');
+    let t;
+    switch (vt.Category) {
+      case 'Primitive':
+        t = name === 'bool' ? BOOL : name === 'string' ? STR : (name === 'void' || name === 'null') ? NIL : /^(int|int64|float|double|number)$/.test(name) ? NUM : ANY;
+        break;
+      case 'Class': t = cls(name); break;
+      case 'Enum': t = { k: 'enumitem', enum: name }; break;
+      case 'Group': case 'DataType': default:
+        if (/^(Content|ContentId|ProtectedString|BinaryString|SharedString|QDir|QFont)$/.test(name)) t = STR;
+        else if (name === 'Array' || name === 'Objects') t = arr(name === 'Objects' ? cls('Instance') : ANY);
+        else if (name === 'Dictionary' || name === 'Map') t = { k: 'map', key: STR, value: ANY };
+        else if (name === 'Tuple' || name === 'Variant' || name === 'any') t = ANY;
+        else if (name === 'Function') t = PRIMS.function;
+        else if (name === 'CoordinateFrame') t = cls('CFrame');
+        else if (name === 'int64' || name === 'double' || name === 'float' || name === 'int') t = NUM;
+        else if (name === 'bool') t = BOOL;
+        else t = name ? cls(name) : ANY;
+    }
+    return nullable ? { k: 'union', types: [t, NIL] } : t;
+  }
+  function dumpTypeText(vt) {
+    if (!vt) return 'any';
+    const name = String(vt.Name || 'any');
+    if (vt.Category === 'Primitive') return ({ bool: 'boolean', int: 'number', int64: 'number', float: 'number', double: 'number', void: '()', null: 'nil' })[name] || name;
+    if (vt.Category === 'Enum') return 'Enum.' + name;
+    if (name === 'Array') return '{any}';
+    if (name === 'Dictionary' || name === 'Map') return '{[string]: any}';
+    if (name === 'Objects') return '{Instance}';
+    if (name === 'Tuple' || name === 'Variant') return 'any';
+    if (name === 'Function') return '(...any) -> ...any';
+    return name;
+  }
+  const hasTag = (x, tag) => Array.isArray(x && x.Tags) && x.Tags.some(t => t === tag || (t && t.PreferredDescriptor !== undefined && tag === 'Deprecated'));
+  function securityOk(m) {
+    const s = m.Security;
+    if (!s) return true;
+    if (typeof s === 'string') return s === 'None';
+    return (s.Read || 'None') === 'None';
+  }
+  function mergeDump(D, dump) {
+    const docs = dump.docs || {};
+    const docOf = (key) => { const d = docs[key]; return d && typeof d.documentation === 'string' ? d.documentation : ''; };
+    for (const c of dump.classes || []) {
+      if (!c || !c.Name) continue;
+      let cl = D.classes.get(c.Name);
+      if (!cl) { cl = { name: c.Name, ext: [], members: new Map() }; D.classes.set(c.Name, cl); }
+      const sup = c.Superclass && c.Superclass !== '<<<ROOT>>>' && c.Superclass !== 'Object' ? c.Superclass : null;
+      if (sup && (!cl.ext.length || (cl.ext.length === 1 && cl.ext[0] === 'Instance' && sup !== 'Instance'))) cl.ext = [sup];
+      if (c.Name === 'Instance') cl.ext = [];
+      if (!cl.doc) cl.doc = docOf('@roblox/globaltype/' + c.Name);
+      cl.deprecated = hasTag(c, 'Deprecated');
+      for (const m of c.Members || []) {
+        if (!m || !m.Name || hasTag(m, 'Hidden') || hasTag(m, 'NotScriptable') || !securityOk(m)) continue;
+        const doc = docOf('@roblox/globaltype/' + c.Name + '.' + m.Name);
+        const deprecated = hasTag(m, 'Deprecated');
+        const ex = cl.members.get(m.Name);
+        if (ex) { if (!ex.doc) ex.doc = doc; if (deprecated) ex.deprecated = true; continue; }
+        const params = (m.Parameters || []).map(p => ({ name: p.Name, type: dumpType(p.Type), optional: p.Default !== undefined || /\?$/.test((p.Type && p.Type.Name) || '') }));
+        const ptext = (m.Parameters || []).map(p => p.Name + ': ' + dumpTypeText(p.Type) + (p.Default !== undefined ? '?' : '')).join(', ');
+        if (m.MemberType === 'Property') {
+          cl.members.set(m.Name, { name: m.Name, kind: 'prop', type: dumpType(m.ValueType), sig: ': ' + dumpTypeText(m.ValueType), doc, deprecated, readOnly: hasTag(m, 'ReadOnly') });
+        } else if (m.MemberType === 'Function') {
+          const ret = m.ReturnType ? (Array.isArray(m.ReturnType) ? { k: 'tuple', types: m.ReturnType.map(dumpType) } : dumpType(m.ReturnType)) : NIL;
+          const rtext = m.ReturnType && !Array.isArray(m.ReturnType) && m.ReturnType.Name !== 'void' ? ': ' + dumpTypeText(m.ReturnType) : '';
+          cl.members.set(m.Name, { name: m.Name, kind: 'method', params, ret, sig: '(' + ptext + ')' + rtext, doc, deprecated, yields: hasTag(m, 'Yields') });
+        } else if (m.MemberType === 'Event') {
+          cl.members.set(m.Name, { name: m.Name, kind: 'event', type: cls('RBXScriptSignal'), params, sig: '(' + ptext + ')', doc, deprecated });
+        } else if (m.MemberType === 'Callback') {
+          const ret = m.ReturnType ? dumpType(m.ReturnType) : ANY;
+          cl.members.set(m.Name, { name: m.Name, kind: 'prop', type: { k: 'fn', params, ret }, sig: ': (' + ptext + ') -> ' + dumpTypeText(m.ReturnType), doc, deprecated });
+        }
+      }
+    }
+  }
+  /** Use a Roblox API dump ({ classes, docs }) for classes and members (called by roblox-dump.js). */
+  function setDump(d) {
+    DUMP = d;
+    if (DB) mergeDump(DB, d);
+  }
 
   function classChain(name) {
     const out = [];
@@ -1444,12 +1532,12 @@
               const isM = m.kind === 'method';
               if (wantMethod !== isM) continue;
               seen.add(m.name);
-              add(m.name, m.kind, (isM ? c.name + ':' : c.name + '.') + m.name + (m.kind === 'event' ? ': RBXScriptSignal' + m.sig : m.sig), m.doc, { depth, params: m.params, owner: c.name });
+              add(m.name, m.kind, (isM ? c.name + ':' : c.name + '.') + m.name + (m.kind === 'event' ? ': RBXScriptSignal' + m.sig : m.sig), m.doc, { depth, params: m.params, owner: c.name, deprecated: !!m.deprecated });
             }
           });
           return out;
         }
-        case 'enumroot': if (!wantMethod) for (const n of Object.keys(API.enums).sort()) add(n, 'enum', 'Enum.' + n); return out;
+        case 'enumroot': if (!wantMethod) for (const n of Object.keys(API.enums).sort()) add(n, 'enum', 'Enum.' + n, (API.enumDocs && API.enumDocs[n]) || ''); return out;
         case 'enum': if (!wantMethod) API.enums[t.name].forEach(n => add(n, 'enummember', `Enum.${t.name}.${n}`)); if (!wantMethod) add('GetEnumItems', 'method', `Enum.${t.name}:GetEnumItems()`); else add('GetEnumItems', 'method', `Enum.${t.name}:GetEnumItems(): {EnumItem}`); return out;
         case 'enumitem': for (const m of db().classes.get('EnumItem').members.values()) if ((m.kind === 'method') === wantMethod) add(m.name, m.kind, 'EnumItem.' + m.name + m.sig, m.doc); return out;
         case 'lib': if (!wantMethod) for (const e of Object.values(API.libs[t.name] || {})) add(e.name, e.kind === 'fn' ? 'fn' : 'prop', API.display(e), e.doc, { params: e.params, api: e }); return out;
@@ -1687,6 +1775,8 @@
     classMember,
     classChain,
     db,
+    setDump,
+    dumpType,
     stripNil
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = CE.LuauTypes;

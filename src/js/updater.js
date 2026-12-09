@@ -9,6 +9,7 @@
   const SKIP_KEY = 'umbra.update.skip';
   const LAST_KEY = 'umbra.update.lastCheck';
   const AUTO_EVERY = 4 * 60 * 60 * 1000;
+  const PENDING_KEY = 'umbra.update.pending'; // { from, to } while an update is being installed
 
   const U = CE.Updater = {
     status: 'idle',   // idle | checking | available | none | downloading | ready | error
@@ -42,13 +43,18 @@
   }
   function markdown(text) {
     const lines = esc(text || '').split(/\r?\n/);
-    let html = '', list = false, code = false;
-    const endList = () => { if (list) { html += '</ul>'; list = false; } };
+    let html = '', list = null, code = false;
+    const endList = () => { if (list) { html += '</' + list + '>'; list = null; } };
     for (const line of lines) {
       if (/^\s*```/.test(line)) { if (code) { html += '</code></pre>'; code = false; } else { endList(); html += '<pre><code>'; code = true; } continue; }
       if (code) { html += line + '\n'; continue; }
-      const li = /^\s*[-*+]\s+(.*)$/.exec(line);
-      if (li) { if (!list) { html += '<ul>'; list = true; } html += '<li>' + inline(li[1]) + '</li>'; continue; }
+      const li = /^\s*[-*+]\s+(.*)$/.exec(line), ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+      if (li || ol) {
+        const kind = li ? 'ul' : 'ol';
+        if (list !== kind) { endList(); html += '<' + kind + '>'; list = kind; }
+        html += '<li>' + inline((li || ol)[1]) + '</li>';
+        continue;
+      }
       endList();
       const h = /^#{1,6}\s+(.*)$/.exec(line);
       if (h) html += '<h4>' + inline(h[1]) + '</h4>';
@@ -106,12 +112,14 @@
       if (choice === 'save') { await app.saveAll(); if (app.anyDirty()) { CE.toast('Some files could not be saved, so the update was not started.', 'error', 6000); return; } }
     }
     try { if (app && app.saveSession) app.saveSession(); } catch (e) { /* ignore */ }
+    if (U.info && U.info.latest) store.set(PENDING_KEY, JSON.stringify({ from: U.info.current, to: U.info.latest.version, at: Date.now() }));
     CE.allowUnload = true;
     U.status = 'installing';
     render();
     try { await N.install(); }
     catch (e) {
       CE.allowUnload = false;
+      store.set(PENDING_KEY, null);
       U.status = 'error';
       U.error = { title: "Couldn't start the update", message: e.message || String(e), retry: 'install' };
       render();
@@ -169,6 +177,9 @@
         title = 'Umbra is up to date';
         sub = info.noReleases ? `No releases have been published on GitHub yet. You're on version ${esc(current)}.` : `You have the latest version, ${esc(current)}.`;
         body = `<div class="upd-badge">${ICONS.check}</div>`;
+        if (latest && latest.mismatch) {
+          body += `<div class="upd-hint" style="margin-top:16px">The newest release on GitHub, <b>v${esc(latest.mismatch.tag)}</b>, has the installer <b>${esc(latest.mismatch.name)}</b>, which installs version ${esc(latest.mismatch.file)}. Installing it wouldn't change your version, so it isn't offered as an update. To fix it, build Umbra ${esc(latest.mismatch.tag)} (set <code>"version"</code> in package.json) and replace the installer on that release.</div>`;
+        }
         buttons = [{ label: 'Done', act: 'close', primary: true }];
         if (latest) left.push({ label: 'Release Notes', act: 'notes' });
         break;
@@ -196,6 +207,9 @@
           buttons = [{ label: 'Later', act: 'close' }, { label: 'Restart & Update', act: 'install', primary: true }];
           left = [{ label: 'View on GitHub', act: 'page' }];
         } else buttons = [];
+        if (latest.mismatch && U.status === 'available') {
+          body = `<div class="upd-hint">This release is tagged v${esc(latest.mismatch.tag)}, but its installer is version ${esc(latest.mismatch.file)}, so that's the version you'll get.</div>` + body;
+        }
         if (!info.canInstall && U.status === 'available') {
           body = `<div class="upd-hint">${info.packaged ? 'This copy of Umbra wasn\'t installed with the Umbra installer, so it can\'t update itself.' : 'You\'re running Umbra from its source folder. Pull the latest code from GitHub, or install Umbra with its installer to get one-click updates.'}</div>` + body;
         }
@@ -363,10 +377,26 @@
     });
     try { U.local = await N.info(); U.version = U.local.version; } catch (e) { U.local = null; }
     renderSettingsPanel();
+    verifyPending();
     const auto = () => { if (app.settings.updateCheck !== false) check(false); };
     const last = Number(store.get(LAST_KEY) || 0);
     setTimeout(auto, Date.now() - last > 30 * 60 * 1000 ? 6000 : 20000);
     setInterval(auto, AUTO_EVERY);
   }
+  /** After "Restart & Update": say whether the version really changed. */
+  function verifyPending() {
+    let p = null;
+    try { p = JSON.parse(store.get(PENDING_KEY) || 'null'); } catch (e) { p = null; }
+    if (!p || !U.version) return;
+    if (Date.now() - (p.at || 0) > 24 * 3600 * 1000) { store.set(PENDING_KEY, null); return; }
+    if (U.version === p.from && p.to !== p.from) {
+      store.set(PENDING_KEY, null);
+      setTimeout(() => CE.toast(`The update finished, but Umbra is still version <b>${esc(U.version)}</b> instead of <b>${esc(p.to)}</b>. The release's installer was probably built before its version number was raised. Rebuild it and replace it on GitHub.`, 'error', 12000), 1500);
+    } else if (U.version !== p.from) {
+      store.set(PENDING_KEY, null);
+      setTimeout(() => CE.toast(`Umbra was updated to <b>${esc(U.version)}</b>.`, '', 6000), 1200);
+    }
+  }
+
   if (CE.app && CE.app.cmd) init(); else CE.on('ready', init);
 })();

@@ -180,6 +180,7 @@
     gitDecorations: true, gitGutter: true, gitSmartCommit: 'ask', gitAutoFetch: false, gitConfirmSync: true, diffSideBySide: true, confirmDelete: true, theme: 'dark-modern', restoreSession: true,
     rojoAutoStart: false, rojoPort: 34872, rojoWithRbxtsc: true,
     updateCheck: true,
+    luauEngine: 'builtin', luauNewSolver: false,
     glass: true, panelTransparency: 45, editorTransparency: 45, glassBlur: 28, wallpaper: 'gradient', wallpaperDim: 35, wallpaperFit: 'cover', wallpaperBlur: 0
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
@@ -217,6 +218,10 @@
       { key: 'restoreSession', title: 'Restore Open Files', desc: 'Reopen your folder and tabs when the editor starts.', type: 'bool' }
     ]],
     ['Languages', [
+      { key: 'luauEngine', title: 'Luau: Language Engine', desc: "Built-in is fast and works everywhere. luau-lsp is the official Luau analyzer (real type checking, Rojo-aware); Umbra downloads it for you. Desktop app only.", type: 'select', options: ['builtin', 'luau-lsp'], labels: { builtin: 'Built-in', 'luau-lsp': 'luau-lsp (official Luau analyzer)' } },
+      { key: 'luauNewSolver', title: 'Luau: Use the New Type Solver', desc: "Type-check with Luau's new type solver (the one Roblox Studio is moving to) instead of the old one. Uses luau-lsp, so this switches the engine to luau-lsp.", type: 'bool' },
+      { key: '__luauLsp', title: 'luau-lsp', desc: '', type: 'luauLspPanel' },
+      { key: '__robloxApi', title: 'Roblox API', desc: 'Every class, member and enum from the Roblox docs, downloaded and kept up to date automatically (works offline once downloaded).', type: 'robloxApiPanel' },
       { key: 'luauDiagnostics', title: 'Luau: Syntax Checks', desc: "Underline missing 'end', extra 'end', unclosed brackets and unfinished strings.", type: 'bool' },
       { key: 'tsTypeCheck', title: 'roblox-ts: Type Checking (built-in types)', desc: 'Report type errors using the built-in Roblox typings. Projects with node_modules/@rbxts always use full type checking.', type: 'bool' }
     ]],
@@ -2478,6 +2483,8 @@
       if (s.type === 'action') return `<button class="btn" data-action="${s.key}">${esc(s.label)}</button>`;
       if (s.type === 'mcpPanel') return `<div id="mcp-settings" class="mcp-settings"></div>`;
       if (s.type === 'updatePanel') return `<div id="update-settings" class="upd-settings"></div>`;
+      if (s.type === 'robloxApiPanel') return `<div id="roblox-api-settings"></div>`;
+      if (s.type === 'luauLspPanel') return `<div id="luau-lsp-settings"></div>`;
       if (s.type === 'wallpaperPicker') return `<div class="wp-picker">${wallpaperUrl ? `<div class="wp-thumb" style="background-image:url('${wallpaperUrl}')"></div>` : '<div class="wp-thumb empty">No image</div>'}<button class="btn primary" data-wp="choose">${wallpaperUrl ? 'Change…' : 'Choose Image…'}</button>${wallpaperUrl ? '<button class="btn" data-wp="remove">Remove</button>' : ''}</div>`;
       if (s.type === 'theme') return `<select class="field" data-key="${s.key}">${Themes.all().map(t => `<option value="${esc(t.id)}"${t.id === v ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`;
       return '';
@@ -2496,6 +2503,8 @@
     });
     if (CE.renderMcpSettings && $('#mcp-settings', pg)) CE.renderMcpSettings($('#mcp-settings', pg));
     if (CE.renderUpdateSettings && $('#update-settings', pg)) CE.renderUpdateSettings($('#update-settings', pg));
+    if (CE.renderRobloxApiSettings && $('#roblox-api-settings', pg)) CE.renderRobloxApiSettings($('#roblox-api-settings', pg));
+    if (CE.renderLuauLspSettings && $('#luau-lsp-settings', pg)) CE.renderLuauLspSettings($('#luau-lsp-settings', pg));
     $$('[data-wp]', pg).forEach(el => el.onclick = () => el.dataset.wp === 'choose' ? chooseWallpaper() : removeWallpaper());
     $$('[data-action]', pg).forEach(el => { const s = SETTINGS_SCHEMA.flatMap(g => g[1]).find(x => x.key === el.dataset.action); el.onclick = () => s.run(); });
     $$('input.field, select.field', pg).forEach(el => el.onchange = () => {

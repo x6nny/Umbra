@@ -1014,7 +1014,13 @@
       }
       const last = path[path.length - 1];
       if (n[last]) return false; // something else already uses that name
-      n[last] = { $path: dir };
+      const entry = { $path: dir, $ignoreUnknownInstances: true };
+      // ReplicatedStorage: Shared, Packages, Client…
+      if (n.Shared && !Object.keys(n).includes(last)) {
+        const keys = Object.keys(n), copy = {};
+        for (const k of keys) { copy[k] = n[k]; delete n[k]; }
+        for (const k of keys) { n[k] = copy[k]; if (k === 'Shared') n[last] = entry; }
+      } else n[last] = entry;
       return true;
     };
     for (const f of FOLDERS) {
@@ -1043,8 +1049,8 @@
     }
     const indent = (/\n([ \t]+)"/.exec(text) || [, '\t'])[1];
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
-    let out = JSON.stringify(proj, null, indent).replace(/\n/g, eol);
-    if (/\r?\n$/.test(text)) out += eol;
+    let out = CE.formatRojoProject ? CE.formatRojoProject(proj, indent, eol) : JSON.stringify(proj, null, indent).replace(/\n/g, eol) + eol;
+    if (!/\r?\n$/.test(text)) out = out.replace(/\r?\n$/, '');
     if (doc) {
       doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text: out }], () => null);
       await CE.app.saveDoc(doc, { silent: true, noFormat: true });

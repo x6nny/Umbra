@@ -184,14 +184,88 @@
     } catch (e) { CE.toast(esc(e.message), 'error', 7000); }
   }
 
+  /**
+   * Writes a project file the way people lay them out by hand: a blank line between instances
+   * ("Shared", "Packages", "Client"…), none between $path / $properties keys.
+   */
+  function formatProject(proj, ind, eol) {
+    ind = ind || '  '; eol = eol || '\n';
+    const ser = (v, depth, isInstance) => {
+      if (v === null || typeof v !== 'object') return JSON.stringify(v);
+      const pad = ind.repeat(depth + 1), end = ind.repeat(depth);
+      if (Array.isArray(v) && v.length && v.length <= 12 && v.every(x => x === null || typeof x !== 'object')) return '[' + v.map(x => JSON.stringify(x)).join(', ') + ']';
+      if (Array.isArray(v)) return v.length ? '[' + eol + v.map(x => pad + ser(x, depth + 1, false)).join(',' + eol) + eol + end + ']' : '[]';
+      const keys = Object.keys(v);
+      if (!keys.length) return '{}';
+      return '{' + eol + keys.map((k, i) => {
+        const c = v[k];
+        const childIsInstance = isInstance ? !k.startsWith('$') : (depth === 0 && k === 'tree');
+        const blank = isInstance && i > 0 && !k.startsWith('$') && c && typeof c === 'object' && !Array.isArray(c);
+        return (blank ? eol : '') + pad + JSON.stringify(k) + ': ' + ser(c, depth + 1, childIsInstance);
+      }).join(',' + eol) + eol + end + '}';
+    };
+    return ser(proj, 0, false) + eol;
+  }
+  CE.formatRojoProject = formatProject;
+
+  /**
+   * Umbra's starting layout: shared code and client code both live in ReplicatedStorage.
+   * The client folder is a Script with RunContext = Client (so it runs from ReplicatedStorage);
+   * "emitLegacyScripts": false makes Rojo create init.client.luau as that Script instead of a LocalScript.
+   * Packages is added once there's a Packages folder (after `wally install`).
+   */
+  function applyUmbraLayout(proj, hasPackages) {
+    const tree = proj.tree && typeof proj.tree === 'object' ? proj.tree : (proj.tree = { $className: 'DataModel' });
+    const rs = {};
+    const old = tree.ReplicatedStorage && typeof tree.ReplicatedStorage === 'object' ? tree.ReplicatedStorage : {};
+    for (const k of Object.keys(old)) if (k.startsWith('$')) rs[k] = old[k];
+    rs.Shared = { $path: 'src/shared', $ignoreUnknownInstances: true };
+    if (hasPackages) rs.Packages = { $path: 'Packages', $ignoreUnknownInstances: true };
+    rs.Client = { $path: 'src/client', $ignoreUnknownInstances: true, $properties: { RunContext: { Enum: 2 } } };
+    for (const k of Object.keys(old)) if (!(k in rs)) rs[k] = old[k];
+    // the client folder moved out of StarterPlayerScripts
+    const sp = tree.StarterPlayer;
+    if (sp && sp.StarterPlayerScripts && sp.StarterPlayerScripts.Client && /^src\/client\/?$/.test(String(sp.StarterPlayerScripts.Client.$path || ''))) {
+      delete sp.StarterPlayerScripts.Client;
+      const empty = (o) => Object.keys(o).every(k => k.startsWith('$') && k !== '$path');
+      if (empty(sp.StarterPlayerScripts)) delete sp.StarterPlayerScripts;
+      if (empty(sp)) delete tree.StarterPlayer;
+    }
+    // keep the services in their order, ReplicatedStorage first after "$className" if it wasn't there
+    const t = {};
+    for (const k of Object.keys(tree)) if (k.startsWith('$')) t[k] = tree[k];
+    if (!('ReplicatedStorage' in tree)) t.ReplicatedStorage = rs;
+    for (const k of Object.keys(tree)) if (!k.startsWith('$')) t[k] = k === 'ReplicatedStorage' ? rs : tree[k];
+    const out = {};
+    for (const k of Object.keys(proj)) {
+      if (k === 'tree') { if (!('emitLegacyScripts' in proj)) out.emitLegacyScripts = false; out.tree = t; }
+      else out[k] = k === 'emitLegacyScripts' ? false : proj[k];
+    }
+    return out;
+  }
+  R.applyUmbraLayout = applyUmbraLayout;
+
   async function initProject() {
     try {
       const out = await execRojo(['init'], 'Creating project…');
       log(out);
       CE.app.Tree.invalidate(''); CE.app.Index.invalidate();
+      // rojo init's layout → Umbra's (Shared + Client in ReplicatedStorage)
+      try {
+        const node = await CE.app.Tree.resolve('default.project.json');
+        if (node) {
+          const text = await CE.fs.readFile(node);
+          const pk = await CE.app.Tree.resolve('Packages');
+          const proj = applyUmbraLayout(CE.parseJsonc ? CE.parseJsonc(text) : JSON.parse(text), !!(pk && pk.kind === 'directory'));
+          const ind = (/\n([ \t]+)"/.exec(text) || [, '  '])[1];
+          await CE.fs.writeFile(node, formatProject(proj, ind, text.includes('\r\n') ? '\r\n' : '\n'));
+          if (CE.LuauModules) CE.LuauModules.reset();
+        }
+      } catch (e) { log('Could not apply the Umbra project layout: ' + e.message, 'err'); }
+      CE.app.Tree.invalidate(''); CE.app.Index.invalidate();
       await CE.app.Tree.render();
       await refresh();
-      CE.toast('Created a Rojo project (default.project.json and src/).');
+      CE.toast('Created a Rojo project: <b>Shared</b> and <b>Client</b> in ReplicatedStorage, <b>Server</b> in ServerScriptService.');
     } catch (e) { CE.toast('rojo init failed: ' + esc(e.message), 'error', 7000); }
   }
 
@@ -232,6 +306,164 @@
     };
   }
   R.status = status;
+
+  // ---------------- two-way sync: Rojo syncback ----------------
+  // Studio → files. `rojo syncback` (Rojo 7.7+) reads a place file saved from Studio and writes its
+  // scripts, models and properties into the project. Umbra backs up everything it touches first.
+  const FSN = () => window.nativeFS;
+  const SYNCBACK_MIN = [7, 7, 0];
+  function versionAtLeast(v, min) {
+    const m = /(\d+)\.(\d+)\.(\d+)/.exec(v || '');
+    if (!m) return false;
+    for (let i = 0; i < 3; i++) { const a = +m[i + 1]; if (a !== min[i]) return a > min[i]; }
+    return true;
+  }
+  R.canSyncback = () => !!(R.info && versionAtLeast(R.info.version, SYNCBACK_MIN));
+  const sbKey = () => 'umbra.syncback:' + (rootDir() || '');
+  function sbGet() { try { return JSON.parse(localStorage.getItem(sbKey())) || {}; } catch (e) { return {}; } }
+  function sbSet(o) {
+    const v = Object.assign(sbGet(), o);
+    try { localStorage.setItem(sbKey(), JSON.stringify(v)); } catch (e) { /* */ }
+    watchPlace();
+    return v;
+  }
+  R.syncbackSettings = sbGet;
+  function watchPlace() {
+    const sb = sbGet();
+    if (FSN() && FSN().watchFile) FSN().watchFile(rootDir() && sb.auto && sb.file ? sb.file : null).catch(() => {});
+  }
+  const fileName = (p) => String(p || '').split(/[\\/]/).pop();
+
+  function parseSyncback(out) {
+    const lines = stripAnsi(out || '').split(/\r?\n/);
+    const writes = [], removes = [];
+    for (const l of lines) {
+      let m = /^\s*Writing (.+?)\s*$/.exec(l); if (m) { writes.push(m[1]); continue; }
+      m = /^\s*Removing (.+?)\s*$/.exec(l); if (m) removes.push(m[1]);
+    }
+    const sum = /Would write (\d+) files?\/folders? and remove (\d+)/i.exec(out || '');
+    return { writes, removes, writeCount: sum ? +sum[1] : writes.length, removeCount: sum ? +sum[2] : removes.length };
+  }
+
+  async function choosePlace() {
+    const sb = sbGet();
+    const p = await N().pickPlace(sb.file || rootDir());
+    if (!p) return null;
+    sbSet({ file: p, confirmed: false });
+    render();
+    return p;
+  }
+  R.choosePlace = choosePlace;
+
+  /** opts.auto: started by Studio saving the place file. */
+  async function syncBack(opts) {
+    opts = opts || {};
+    if (R.syncing) { R.syncAgain = opts; return null; }
+    const sb = sbGet();
+    if (!sb.file) { if (opts.auto) return null; if (!(await choosePlace())) return null; return syncBack(opts); }
+    await detectProject();
+    if (!R.project) throw new Error('No *.project.json file in this folder.');
+    if (!R.info) await findRojo();
+    needRojo();
+    if (!R.canSyncback()) throw new Error(`Sync back needs Rojo 7.7 or newer. You have ${R.info.version}.`);
+    R.syncing = true; R.syncError = null;
+    render();
+    try {
+      const args = ['syncback', R.project, '--input', sb.file];
+      const preview = parseSyncback(await execRojo(args.concat(['--dry-run', '--list']), 'Checking what changed in Studio…'));
+      if (!preview.writeCount && !preview.removeCount) {
+        if (!opts.auto) CE.toast('Nothing to sync back: the project already matches <b>' + esc(fileName(sb.file)) + '</b>.');
+        return { writes: 0, removes: 0 };
+      }
+      // ask the first time, whenever files would be deleted, and for manual runs
+      const mustAsk = !opts.auto || !sb.confirmed || preview.removeCount > 0;
+      if (mustAsk) {
+        const list = preview.removes.slice(0, 12).map(x => `<div class="sb-rm">− ${esc(x)}</div>`).join('') + (preview.removes.length > 12 ? `<div class="muted">…and ${preview.removes.length - 12} more</div>` : '');
+        const ok = await CE.app.modal({
+          title: opts.auto ? 'Studio saved the place: sync back?' : 'Sync back from Studio?',
+          message: `Rojo will write what's in <b>${esc(fileName(sb.file))}</b> into this project: <b>${preview.writeCount}</b> file${preview.writeCount === 1 ? '' : 's'}/folders to write` +
+            (preview.removeCount ? ` and <b>${preview.removeCount}</b> to remove (they're not in Studio):<div class="sb-list">${list}</div>` : '.') +
+            `<br><span class="muted">Umbra backs up everything it changes first, so you can undo it from the Rojo panel.</span>`,
+          buttons: [{ label: 'Cancel', value: false }, { label: preview.removeCount ? 'Sync Back and Remove' : 'Sync Back', value: true, primary: true, danger: preview.removeCount > 0 }]
+        });
+        if (!ok) { log('Sync back cancelled.', 'cmd'); return null; }
+        sbSet({ confirmed: true });
+      }
+      // back up every path syncback will touch
+      let backup = null;
+      try { backup = await N().backup(rootDir(), preview.writes.concat(preview.removes)); }
+      catch (e) { throw new Error('Could not back up the project before syncing back: ' + e.message); }
+      const out = await execRojo(args.concat(['--non-interactive']), 'Syncing back from Studio…');
+      if (out) log(out);
+      R.lastSync = { time: Date.now(), file: sb.file, writes: preview.writeCount, removes: preview.removeCount, backup: backup && backup.id, auto: !!opts.auto };
+      // the folder watcher reloads open tabs; refresh the tree and indexes right away too
+      CE.app.Tree.children.clear(); CE.app.Index.invalidate(); CE.app.Tree.render();
+      if (CE.LuauModules && CE.LuauModules.reset) CE.LuauModules.reset();
+      CE.toast(`Synced back from Studio: ${preview.writeCount} written${preview.removeCount ? ', ' + preview.removeCount + ' removed' : ''}.`, '', 4000);
+      return R.lastSync;
+    } catch (e) {
+      R.syncError = e.message;
+      throw e;
+    } finally {
+      R.syncing = false;
+      render();
+      if (R.syncAgain) { const again = R.syncAgain; R.syncAgain = null; syncBack(again).catch(err => CE.toast(esc(err.message), 'error', 7000)); }
+    }
+  }
+  R.syncBack = syncBack;
+
+  async function undoSyncBack() {
+    const last = R.lastSync;
+    if (!last || !last.backup) return;
+    const ok = await CE.app.modal({ title: 'Undo sync back?', message: 'Put the project files back the way they were before the last sync back from Studio?', buttons: [{ label: 'Cancel', value: false }, { label: 'Undo', value: true, primary: true }] });
+    if (!ok) return;
+    const r = await N().restore(last.backup);
+    log(`Undid sync back: restored ${r.restored}, removed ${r.removed}.`, 'cmd');
+    R.lastSync = null;
+    CE.app.Tree.children.clear(); CE.app.Index.invalidate(); CE.app.Tree.render();
+    if (CE.LuauModules && CE.LuauModules.reset) CE.LuauModules.reset();
+    CE.toast('Sync back undone.');
+    render();
+  }
+  R.undoSyncBack = undoSyncBack;
+
+  function onPlaceSaved(ev) {
+    const sb = sbGet();
+    if (!sb.auto || !sb.file || !ev || String(ev.path).toLowerCase() !== String(sb.file).toLowerCase()) return;
+    if (!R.serveId) {
+      // without live sync, Studio may not have your latest file edits, and syncing back would undo them
+      log(`${fileName(sb.file)} was saved, but Rojo isn't serving, so it wasn't synced back. Start serving, or use Sync Back Now.`, 'err');
+      if (!R.pausedNotice) { R.pausedNotice = true; CE.toast('Studio saved the place, but automatic sync back only runs while Rojo is serving.', 'warn', 6000); }
+      return;
+    }
+    R.pausedNotice = false;
+    log(`${fileName(sb.file)} saved in Studio: syncing back…`, 'cmd');
+    syncBack({ auto: true }).catch(e => { log('Sync back failed: ' + e.message, 'err'); CE.toast('Sync back failed: ' + esc(e.message), 'error', 7000); });
+  }
+
+  function syncCardHTML() {
+    const sb = sbGet();
+    const ok = R.canSyncback();
+    const ver = R.info ? R.info.version : null;
+    const last = R.lastSync;
+    const ago = last ? Math.max(0, Math.round((Date.now() - last.time) / 60000)) : 0;
+    return `<div class="rojo-card sync">
+      <b>Two-way sync</b>
+      <div class="sync-part"><div class="sync-h">Script edits, live</div>
+        <p>In Studio, open the Rojo plugin's settings and turn on <b>Two-Way Sync</b>. Edits to scripts you make in Studio are then saved to your files, and Umbra reloads them as they change.${CE.DiskSync && CE.DiskSync.available ? '' : ' <span class="muted">(Live reload needs the desktop app.)</span>'}</p></div>
+      <div class="sync-part"><div class="sync-h">Everything, when you save in Studio</div>
+        <p>Rojo's <b>sync back</b> brings new scripts, parts, models and properties from a place file into this project.</p>
+        ${!R.info ? '' : !ok ? `<div class="sync-warn">Sync back needs Rojo 7.7 or newer. You have ${esc(ver)}${R.info.source === 'Umbra' ? '. <button class="btn tiny" data-r="install">Update Rojo</button>' : ` (from ${esc(R.info.source || 'your PATH')}). ${/^(Rokit|Aftman|Foreman|project)$/.test(R.info.source) ? 'Raise the Rojo version in your project\'s <code>rokit.toml</code>, <code>aftman.toml</code> or <code>foreman.toml</code> and install it again.' : 'Install a newer Rojo there.'}`}</div>` : ''}
+        <div class="sync-file"><span class="muted">Place file</span> ${sb.file ? `<code title="${esc(sb.file)}">${esc(fileName(sb.file))}</code>` : '<span class="muted">none yet</span>'} <button class="btn tiny" data-r="sbChoose">${sb.file ? 'Change…' : 'Choose…'}</button></div>
+        <label class="sync-auto"><input type="checkbox" data-r-check="sbAuto" ${sb.auto ? 'checked' : ''} ${sb.file && ok ? '' : 'disabled'}><span>Sync back every time Studio saves this file <span class="muted">(while Rojo is serving)</span></span></label>
+        <div class="rojo-row"><button class="btn" data-r="sbNow" ${ok && R.projects.length && !R.syncing ? '' : 'disabled'}>${R.syncing ? 'Syncing back…' : 'Sync Back Now'}</button>
+          ${last && last.backup ? `<button class="btn" data-r="sbUndo" ${R.syncing ? 'disabled' : ''}>Undo Last Sync Back</button>` : ''}</div>
+        ${last ? `<div class="muted small">Last sync back ${ago ? ago + ' min ago' : 'just now'}: ${last.writes} written${last.removes ? ', ' + last.removes + ' removed' : ''}.</div>` : ''}
+        ${R.syncError ? `<div class="sync-warn">${esc(R.syncError)}</div>` : ''}
+        <div class="muted small">In Studio, save the place to this file with <b>File → Save to File</b>. If you opened the place from the file, <b>Ctrl+S</b> saves to it.</div>
+      </div>
+    </div>`;
+  }
 
   // ---------------- UI ----------------
   const DOT = { stopped: '#8a8a8a', starting: '#e0a526', listening: '#3fb950', error: '#f14c4c' };
@@ -275,6 +507,7 @@
       ${serving && R.state === 'listening' ? `<div class="rojo-hint">In <b>Roblox Studio</b>: open the <b>Plugins</b> tab → <b>Rojo</b> → <b>Connect</b> (localhost : ${R.port}).</div>` : ''}
       ${R.isRbxts ? `<div class="muted small">roblox-ts compiler: ${R.rbxtscId ? '<span style="color:#3fb950">watching</span>' : CE.settings.rojoWithRbxtsc ? 'starts with Rojo' : 'off (see Settings)'}</div>` : ''}
     </div>`;
+    if (R.projects.length) html += syncCardHTML();
     // actions
     html += `<div class="rojo-actions">
       <button class="rojo-action" data-r="plugin" ${R.info ? '' : 'disabled'}><b>Install Studio Plugin</b><span>Adds the matching Rojo plugin to Roblox Studio</span></button>
@@ -311,10 +544,26 @@
         else if (a === 'build') await buildInteractive();
         else if (a === 'sourcemap') await sourcemap();
         else if (a === 'clear') { R.logs = []; render(); }
+        else if (a === 'sbChoose') await choosePlace();
+        else if (a === 'sbNow') await syncBack();
+        else if (a === 'sbUndo') await undoSyncBack();
       } catch (e) { CE.toast(esc(e.message), 'error', 7000); }
     });
     const sel = body.querySelector('#rojo-project');
     if (sel) sel.onchange = () => { R.project = sel.value; };
+    const auto = body.querySelector('[data-r-check="sbAuto"]');
+    if (auto) auto.onchange = async () => {
+      if (auto.checked && !sbGet().confirmed) {
+        // the first sync back always asks; run it now so it isn't a surprise later
+        sbSet({ auto: true });
+        try { await syncBack(); } catch (e) { CE.toast(esc(e.message), 'error', 7000); }
+        if (!sbGet().confirmed) { sbSet({ auto: false }); auto.checked = false; }
+        render();
+        return;
+      }
+      sbSet({ auto: auto.checked });
+      render();
+    };
   }
 
   function renderStatusBar() {
@@ -353,6 +602,7 @@
         }
       });
       N().onInstallProgress(({ stage, tool }) => { if (tool && tool !== 'rojo') return; R.installing = stage; render(); });
+      if (window.nativeFS && window.nativeFS.onFileChanged) window.nativeFS.onFileChanged(onPlaceSaved);
     }
     const sb = document.getElementById('sb-rojo');
     if (sb) sb.onclick = () => CE.app.showView('rojo');
@@ -368,15 +618,20 @@
     c('rojo.install', 'Install Rojo', null, () => install(), { category: 'Rojo' });
     c('rojo.init', 'Create Rojo Project (rojo init)', null, () => initProject(), { category: 'Rojo' });
     c('rojo.refresh', 'Refresh Rojo', null, () => refresh(), { category: 'Rojo' });
+    c('rojo.syncBack', 'Sync Back from Studio', null, () => syncBack().catch(e => CE.toast(esc(e.message), 'error', 7000)), { category: 'Rojo' });
+    c('rojo.undoSyncBack', 'Undo Last Sync Back', null, () => undoSyncBack().catch(e => CE.toast(esc(e.message), 'error', 7000)), { category: 'Rojo' });
 
     CE.on('folder', async (root) => {
       if (R.serveId) await stop();
+      R.lastSync = null; R.syncError = null;
+      watchPlace();
       await refresh();
       if (root && R.available && CE.settings.rojoAutoStart && R.projects.length && R.info) {
         start().catch(e => CE.toast('Could not start Rojo: ' + esc(e.message), 'error', 7000));
       }
     });
     refresh();
+    watchPlace();
   }
   CE.on('ready', setup);
 })();

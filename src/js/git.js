@@ -997,6 +997,7 @@
     if (N()) N().onProgress((d) => { if (G.busy) { G.progress = d.line; const o = $('.scm-op'); if (o) o.textContent = G.op + ' — ' + d.line; renderStatusBar(); } });
     CE.on('folder', async () => { lastRaw = null; baseCache.clear(); await detect(); await refresh(true); });
     CE.on('saved', () => refresh());
+    CE.on('disk-changed', () => refresh());
     CE.on('view', (name) => { if (name === 'scm') { render(); refresh(); } });
     CE.on('settings', () => { scheduleFetch(); CE.app.Tree.render(); updateGutter(); });
     if (CE.editor) {

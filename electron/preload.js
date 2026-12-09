@@ -25,7 +25,11 @@ contextBridge.exposeInMainWorld('nativeFS', {
   rename: call('fs:rename'),
   exists: call('fs:exists'),
   saveAs: call('fs:saveAs'),
-  openFile: call('fs:openFile')
+  openFile: call('fs:openFile'),
+  watch: call('fs:watch'),
+  watchFile: call('fs:watchFile'),
+  onChanged: (cb) => ipcRenderer.on('fs:changed', (_e, x) => cb(x)),
+  onFileChanged: (cb) => ipcRenderer.on('fs:fileChanged', (_e, x) => cb(x))
 });
 
 contextBridge.exposeInMainWorld('nativeApp', {
@@ -48,6 +52,20 @@ contextBridge.exposeInMainWorld('nativeUpdate', {
   onProgress: (cb) => ipcRenderer.on('update:progress', (_e, p) => cb(p))
 });
 
+contextBridge.exposeInMainWorld('nativeLsp', {
+  start: call('lsp:start'),
+  stop: call('lsp:stop'),
+  status: call('lsp:status'),
+  log: call('lsp:log'),
+  clearCache: call('lsp:clearCache'),
+  send: (msg) => ipcRenderer.send('lsp:send', msg),
+  onMessage: (cb) => ipcRenderer.on('lsp:message', (_e, m) => cb(m)),
+  onStatus: (cb) => ipcRenderer.on('lsp:status', (_e, s) => cb(s)),
+  onLog: (cb) => ipcRenderer.on('lsp:log', (_e, l) => cb(l)),
+  onExit: (cb) => ipcRenderer.on('lsp:exit', (_e, x) => cb(x)),
+  onRestarted: (cb) => ipcRenderer.on('lsp:restarted', () => cb())
+});
+
 contextBridge.exposeInMainWorld('nativeRojo', {
   find: call('rojo:find'),
   install: call('rojo:install'),
@@ -55,6 +73,9 @@ contextBridge.exposeInMainWorld('nativeRojo', {
   exec: call('rojo:exec'),
   kill: call('rojo:kill'),
   pickBinary: call('rojo:pickBinary'),
+  pickPlace: call('rojo:pickPlace'),
+  backup: call('rojo:backup'),
+  restore: call('rojo:restore'),
   saveDialog: call('rojo:saveDialog'),
   onOutput: (cb) => ipcRenderer.on('rojo:output', (_e, d) => cb(d)),
   onExit: (cb) => ipcRenderer.on('rojo:exit', (_e, d) => cb(d)),

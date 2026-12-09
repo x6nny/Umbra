@@ -9,6 +9,8 @@ const fsp = fs.promises;
 const { pathToFileURL } = require('url');
 const crypto = require('crypto');
 const { createRojoManager, wallyHistory, pesdeIndex } = require('./rojo');
+const { createLuauLsp } = require('./luau-lsp');
+const { createSyncbackBackups } = require('./syncback-backup');
 const { createGit } = require('./git');
 const { createMcpServer } = require('./mcp-server');
 const { createUpdater } = require('./updater');
@@ -55,6 +57,58 @@ handle('fs:pickFolder', async () => {
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
 handle('fs:allow', async (p) => true);
+
+// ---------- watching the open folder (changes from Roblox Studio, Rojo two-way sync, git, other programs) ----------
+const WATCH_SKIP = /(^|\/)(\.git|node_modules)(\/|$)/;
+let folderWatch = null, watchTimer = null;
+const watchChanged = new Set();
+function stopFolderWatch() { if (folderWatch) { try { folderWatch.close(); } catch (e) { /* */ } folderWatch = null; } watchChanged.clear(); }
+handle('fs:watch', async (root) => {
+  stopFolderWatch();
+  if (!root) return false;
+  try {
+    folderWatch = fs.watch(root, { recursive: true }, (ev, name) => {
+      if (!name) return;
+      const rel = String(name).replace(/\\/g, '/');
+      if (WATCH_SKIP.test(rel)) return;
+      watchChanged.add(rel);
+      clearTimeout(watchTimer);
+      // wait for bursts (syncback, git checkout) to settle
+      watchTimer = setTimeout(() => { const paths = Array.from(watchChanged); watchChanged.clear(); sendToWin('fs:changed', { root, paths }); }, 200);
+    });
+    folderWatch.on('error', () => stopFolderWatch());
+    return true;
+  } catch (e) { return false; }
+});
+
+// one extra file (the place file Studio saves, for Rojo syncback)
+let placeWatch = null, placeTimer = null;
+handle('fs:watchFile', async (file) => {
+  if (placeWatch) { try { placeWatch.close(); } catch (e) { /* */ } placeWatch = null; }
+  if (!file) return false;
+  const dir = path.dirname(file), base = path.basename(file).toLowerCase();
+  let last = null;
+  try { last = fs.statSync(file).mtimeMs; } catch (e) { /* not saved yet */ }
+  try {
+    placeWatch = fs.watch(dir, (ev, name) => {
+      if (!name || String(name).toLowerCase() !== base) return;
+      clearTimeout(placeTimer);
+      // Studio writes big files in pieces: report once the size stops changing
+      const settle = (prevSize, tries) => {
+        placeTimer = setTimeout(() => {
+          let st; try { st = fs.statSync(file); } catch (e) { return; }
+          if (st.size !== prevSize && tries < 20) return settle(st.size, tries + 1);
+          if (st.mtimeMs === last) return;
+          last = st.mtimeMs;
+          sendToWin('fs:fileChanged', { path: file, mtimeMs: st.mtimeMs });
+        }, 700);
+      };
+      settle(-1, 0);
+    });
+    placeWatch.on('error', () => { placeWatch = null; });
+    return true;
+  } catch (e) { return false; }
+});
 handle('fs:stat', async (p) => {
   try {
     const st = await fsp.stat(p);
@@ -135,6 +189,13 @@ ipcMain.on('win:devtools', () => { if (win) win.webContents.toggleDevTools(); })
 // ---------- Rojo ----------
 const sendToWin = (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); };
 const rojo = createRojoManager({ userDataDir: app.getPath('userData'), send: sendToWin, fetchImpl: (url, opts) => net.fetch(url, opts) });
+const lsp = createLuauLsp({ userDataDir: app.getPath('userData'), send: sendToWin, fetchImpl: (url, opts) => net.fetch(url, opts), rojo });
+handle('lsp:start', async (opts) => lsp.start(opts || {}));
+handle('lsp:stop', async () => { lsp.stop(); return true; });
+handle('lsp:status', async () => lsp.status());
+handle('lsp:log', async () => lsp.log());
+handle('lsp:clearCache', async () => { lsp.stop(); lsp.clearCache(); return true; });
+ipcMain.on('lsp:send', (e, msg) => { if (msg && typeof msg === 'object') lsp.send(msg); });
 handle('rojo:find', async (projectDir, customPath, tool) => { rojo.setCustomPath(customPath, tool || 'rojo'); return rojo.find(projectDir, tool || 'rojo'); });
 handle('rojo:install', async (tool) => rojo.install(tool || 'rojo'));
 handle('wally:history', async () => wallyHistory(app.getPath('userData')));
@@ -160,6 +221,14 @@ handle('rojo:exec', async (opts) => rojo.exec(opts));
 handle('rojo:kill', async (id) => rojo.kill(id));
 handle('rojo:pickBinary', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Locate rojo', properties: ['openFile'], filters: process.platform === 'win32' ? [{ name: 'rojo.exe', extensions: ['exe'] }] : [] });
+  return r.canceled ? null : r.filePaths[0];
+});
+const syncbackBackups = createSyncbackBackups(app.getPath('userData'));
+handle('rojo:backup', async (root, paths) => syncbackBackups.backup(root, paths));
+handle('rojo:restore', async (id) => syncbackBackups.restore(id));
+handle('rojo:pickPlace', async (defaultPath) => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the place file Studio saves', defaultPath: defaultPath || undefined, properties: ['openFile', 'promptToCreate'], filters: [
+    { name: 'Roblox place or model', extensions: ['rbxl', 'rbxlx', 'rbxm', 'rbxmx'] }] });
   return r.canceled ? null : r.filePaths[0];
 });
 handle('rojo:saveDialog', async (defaultPath) => {
@@ -322,5 +391,5 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on('before-quit', () => { try { rojo.killAll(); } catch (e) { /* */ } try { git.killAll(); } catch (e) { /* */ } try { mcp.stop(); } catch (e) { /* */ } });
+app.on('before-quit', () => { try { rojo.killAll(); } catch (e) { /* */ } try { lsp.stop(); } catch (e) { /* */ } try { git.killAll(); } catch (e) { /* */ } try { mcp.stop(); } catch (e) { /* */ } });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

@@ -717,9 +717,9 @@ body.glass .wly-install, body.glass .wly-d-stats div { background: color-mix(in 
 .upd-back { position: fixed; inset: 0; z-index: 350; background: rgba(0, 0, 0, .55); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; animation: upd-fade .18s ease-out; }
 @keyframes upd-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes upd-rise { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
-.upd-win { width: min(760px, calc(100vw - 40px)); height: min(470px, calc(100vh - 40px)); display: grid; grid-template-columns: 236px 1fr; border-radius: 16px; overflow: hidden;
+.upd-win { width: min(760px, calc(100vw - 40px)); height: min(470px, calc(100vh - 40px)); display: grid; grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-radius: 16px; overflow: hidden;
   background: #141415; border: 1px solid #2C2C2F; box-shadow: 0 18px 60px rgba(0, 0, 0, .6); color: #EDEDED; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; animation: upd-rise .22s ease-out; }
-.upd-brand { position: relative; overflow: hidden; background: linear-gradient(180deg, #232325, #0F0F10); border-right: 1px solid #262628; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.upd-brand { position: relative; overflow: hidden; min-height: 0; background: linear-gradient(180deg, #232325, #0F0F10); border-right: 1px solid #262628; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .upd-c1, .upd-c2 { position: absolute; border-radius: 50%; background: #fff; pointer-events: none; }
 .upd-c1 { width: 280px; height: 280px; left: -120px; top: -110px; opacity: .035; }
 .upd-c2 { width: 200px; height: 200px; right: -90px; bottom: -70px; opacity: .03; }
@@ -729,18 +729,20 @@ body.glass .wly-install, body.glass .wly-d-stats div { background: color-mix(in 
 .upd-ver { font-size: 12.5px; color: #8C8C8F; margin-top: 4px; }
 .upd-ver span { color: #EDEDED; margin: 0 3px; }
 .upd-tag { position: absolute; bottom: 20px; font-size: 11px; color: #6E6E72; }
-.upd-main { position: relative; padding: 32px 34px 24px; display: flex; flex-direction: column; min-width: 0; }
+.upd-main { position: relative; padding: 32px 34px 24px; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.upd-main h2, .upd-sub, .upd-foot, .upd-hint, .upd-progress, .upd-notes-h { flex: none; }
 .upd-x { position: absolute; top: 0; right: 0; width: 46px; height: 34px; border: 0; background: transparent; color: #9A9A9D; cursor: pointer; border-top-right-radius: 15px; display: flex; align-items: center; justify-content: center; }
 .upd-x:hover { background: #C42B1C; color: #fff; }
 .upd-main h2 { margin: 0; font-size: 24px; font-weight: 600; color: #EDEDED; font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.2px; padding-right: 30px; }
 .upd-sub { margin-top: 7px; font-size: 13px; line-height: 19px; color: #8C8C8F; }
 .upd-body { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 18px; }
 .upd-notes-h { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: #8C8C8F; margin-bottom: 7px; }
-.upd-notes { flex: 1; min-height: 0; overflow: auto; background: #1A1A1B; border: 1px solid #2A2A2C; border-radius: 10px; padding: 10px 14px; font-size: 13px; line-height: 19px; color: #D9D9DB; user-select: text; }
+.upd-notes { flex: 1 1 0; min-height: 60px; overflow: auto; overscroll-behavior: contain; background: #1A1A1B; border: 1px solid #2A2A2C; border-radius: 10px; padding: 10px 14px; font-size: 13px; line-height: 19px; color: #D9D9DB; user-select: text; }
 .upd-notes h4 { margin: 10px 0 4px; font-size: 13.5px; color: #EDEDED; }
 .upd-notes h4:first-child { margin-top: 2px; }
 .upd-notes p { margin: 4px 0; }
-.upd-notes ul { margin: 4px 0; padding-left: 18px; }
+.upd-notes ul { margin: 4px 0; padding-left: 18px; list-style: disc; }
+.upd-notes ol { margin: 4px 0; padding-left: 20px; }
 .upd-notes li { margin: 2px 0; }
 .upd-notes code { background: #262628; border-radius: 4px; padding: 1px 5px; font-family: Consolas, "Cascadia Code", monospace; font-size: 12px; }
 .upd-notes pre { background: #111112; border-radius: 6px; padding: 8px 10px; overflow: auto; }
@@ -845,3 +847,31 @@ body.glass .cp-pop { background: color-mix(in srgb, var(--widget) 86%, transpare
 .monaco-editor .c3-swatch { display: inline-block; box-sizing: border-box; width: 0.8em; height: 0.8em; margin: 0 0.25em 0 0.1em; vertical-align: -0.06em; border-radius: 3px;
   background: var(--c3); border: 1px solid color-mix(in srgb, var(--editorFg) 45%, transparent); cursor: pointer; }
 .monaco-editor .c3-swatch:hover { border-color: var(--editorFg); transform: scale(1.12); }
+
+/* Settings → Languages: Roblox API / luau-lsp status */
+.rapi-panel, .lsp-panel { display: flex; align-items: center; gap: 12px; max-width: 640px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; line-height: 1.45; }
+.rapi-panel > span:not(.lsp-dot), .lsp-panel > span:not(.lsp-dot) { flex: 1; }
+.lsp-dot { flex: none; }
+.rapi-panel .muted, .lsp-panel .muted { color: var(--muted); }
+.lsp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: 1px; }
+.lsp-dot.ready { background: #3fb950; } .lsp-dot.starting { background: #d29922; } .lsp-dot.error { background: #f85149; }
+.lsp-panel .btn { flex: none; }
+#sb-lsp .lsp-dot { width: 7px; height: 7px; margin-right: 5px; }
+#sb-lsp .muted { opacity: .7; }
+.lsp-log { max-height: 55vh; overflow: auto; margin: 6px 0 0; padding: 10px; border-radius: 6px; background: rgba(0,0,0,.25); font: 11.5px/1.45 var(--mono, Consolas, monospace); white-space: pre-wrap; word-break: break-word; user-select: text; }
+.modal:has(.lsp-log) { width: min(820px, 92vw); max-width: none; }
+.setting:has(#luau-lsp-settings), .setting:has(#roblox-api-settings) { grid-template-columns: 1fr; row-gap: 8px; }
+.setting:has(#luau-lsp-settings) .ctl, .setting:has(#roblox-api-settings) .ctl { display: block; justify-content: stretch; }
+
+/* Rojo panel: two-way sync */
+.rojo-card.sync p { margin: 4px 0 8px; }
+.rojo-card.sync .sync-part { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.rojo-card.sync .sync-h { font-weight: 600; font-size: 12px; }
+.rojo-card.sync .sync-file { display: flex; align-items: center; gap: 6px; margin: 6px 0; min-width: 0; }
+.rojo-card.sync .sync-file code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rojo-card.sync .sync-auto { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 8px; font-size: 12px; cursor: pointer; }
+.rojo-card.sync .sync-auto input { accent-color: var(--accent); margin: 2px 0 0; flex: none; }
+.rojo-card.sync .sync-warn { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: rgba(210, 153, 34, .12); color: var(--fg); font-size: 12px; }
+.rojo-card.sync .small { margin-top: 6px; }
+.sb-list { margin: 8px 0; max-height: 180px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,.2); font: 12px/1.5 var(--mono, Consolas, monospace); }
+.sb-rm { color: #f85149; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

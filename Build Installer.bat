@@ -53,6 +53,7 @@ echo  [4/4] Done!
 for %%f in ("dist\Umbra-Setup-*.exe") do echo        Installer: %%~ff
 echo        App folder: %~dp0dist\win-unpacked\Umbra.exe
 echo.
+if /i "%~1"=="/nopause" exit /b 0
 explorer "%~dp0dist"
 pause
 exit /b 0
@@ -61,5 +62,5 @@ exit /b 0
 echo.
 echo  The build failed - see the messages above.
 echo  If it mentions "symbolic link" or "winCodeSign", run this file once as administrator.
-pause
+if /i not "%~1"=="/nopause" pause
 exit /b 1

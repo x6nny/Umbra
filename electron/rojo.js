@@ -9,7 +9,7 @@ const os = require('os');
 
 const IS_WIN = process.platform === 'win32';
 const exeName = (tool) => (IS_WIN ? tool + '.exe' : tool);
-const REPOS = { rojo: 'rojo-rbx/rojo', wally: 'UpliftGames/wally', pesde: 'pesde-pkg/pesde' };
+const REPOS = { rojo: 'rojo-rbx/rojo', wally: 'UpliftGames/wally', pesde: 'pesde-pkg/pesde', 'luau-lsp': 'JohnnyMorganz/luau-lsp' };
 
 function createRojoManager({ userDataDir, send, fetchImpl }) {
   const procs = new Map(); // id -> {child, kind, cmd}
@@ -88,7 +88,13 @@ function createRojoManager({ userDataDir, send, fetchImpl }) {
       if (ps.status !== 0) throw new Error('Could not extract the download: ' + (ps.stderr || r.stderr));
     } else if (r.status !== 0) throw new Error('Could not extract the download: ' + r.stderr);
     try { fs.unlinkSync(zipPath); } catch (e) { /* */ }
-    const exe = path.join(installDir, EXE);
+    let exe = path.join(installDir, EXE);
+    if (!fs.existsSync(exe)) {
+      // some releases put the binary in a sub-folder
+      for (const d of fs.readdirSync(installDir, { withFileTypes: true })) {
+        if (d.isDirectory() && fs.existsSync(path.join(installDir, d.name, EXE))) { fs.copyFileSync(path.join(installDir, d.name, EXE), exe); break; }
+      }
+    }
     if (!fs.existsSync(exe)) throw new Error(`${Title} was downloaded but ${EXE} was not found in it.`);
     if (!IS_WIN) fs.chmodSync(exe, 0o755);
     return { path: exe, source: 'Umbra', version: versionOf(exe) || data.tag_name };

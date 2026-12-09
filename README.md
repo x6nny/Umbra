@@ -28,6 +28,7 @@ Umbra is a desktop code editor for Windows built for writing Roblox games outsid
 - [Features](#features)
   - [Editor](#editor)
   - [Luau](#luau)
+  - [luau-lsp and the new type solver](#luau-lsp-and-the-new-type-solver)
   - [Requiring modules and auto import](#requiring-modules-and-auto-import)
   - [roblox-ts](#roblox-ts)
   - [Rojo](#rojo)
@@ -101,11 +102,27 @@ Everything is also in the Command Palette (`Ctrl+Shift+P`).
   - datatypes (`Vector3`, `CFrame`, `Color3`…)
   - services and their members, and every `Enum`
   - `GetService("…")` names and `Instance.new("…")` class names
+- **Always up to date with Roblox:** Umbra downloads Roblox's full API dump and the official docs, so every class, property, method, event and enum is there (`Enum.StepFrequency`, `RunService:BindToSimulation`…). It checks for a new Roblox version every few hours and keeps a copy, so it works offline. Deprecated members are crossed out. Settings → Languages → Roblox API shows the version, and **Roblox: Update API Data** refreshes it.
 - **Hover docs and parameter hints**, go to definition (`F12`), peek (`Alt+F12`), find references (`Shift+F12`) and rename symbol.
 - **Live error checks** for missing or extra `end`, unclosed brackets and unfinished strings.
 - **Format Document** (`Shift+Alt+F`) re-indents your code.
 - **Color swatches** on `Color3.fromRGB`, `Color3.new` and `Color3.fromHex` (also in roblox-ts). Click one to open Umbra's color picker. The code updates live in the same form, Escape cancels, and a single undo reverts it.
 - **Snippets:** `class`, `module`, `datastore`, `leaderstats`, `remote`, `tween`, `raycast`, `debounce`, `playeradded` and more.
+
+### luau-lsp and the new type solver
+
+The desktop app can run [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp), the official Luau language server used by the VS Code Luau extension, in place of the built-in engine. It does full type checking, so you get real type errors such as *Type 'number' could not be converted into 'string'*, plus completions, hover, parameter hints and go to definition into other files.
+
+- **Turn it on:** in Settings → Languages, set **Luau: Language Engine** to *luau-lsp*. Umbra downloads luau-lsp the first time. If it's already on your PATH or installed with Rokit, Aftman or Foreman, Umbra uses that copy.
+- **New type solver:** turn on **Luau: Use the New Type Solver** to check your code with Luau's new solver, the one Roblox Studio is moving to. This switches the engine to luau-lsp for you. The status bar shows *luau-lsp · New Solver* while it's on. You can also run **Luau: Toggle New Type Solver** from the command palette.
+- **Matches Roblox:** Umbra loads the current Roblox type definitions and API docs, and the Luau flags Roblox itself runs with. These are refreshed daily.
+- **Rojo projects and packages:** when the folder has a `*.project.json`, Umbra keeps a `sourcemap.json` up to date, so `game.ReplicatedStorage.Shared.X`, `script.Parent` and Wally packages (`ReplicatedStorage.Packages.X`) resolve to your files. It uses `rojo sourcemap --watch`. If Rojo is missing or can't read the project (for example a trailing comma with Rojo older than 7.6.1), Umbra builds the sourcemap itself with Rojo's rules. Settings → Languages → luau-lsp shows which one is in use. Add `sourcemap.json` to `.gitignore`.
+- **Several projects in one folder:** luau-lsp follows the project of the file you're editing.
+- **Never worse than built-in:** when luau-lsp has no completions, or can only say `any`, Umbra's built-in engine answers instead. Packages that build their types with type functions, such as Scribe's typed data tree, need the new type solver in luau-lsp. Until you turn it on, the built-in engine provides those completions.
+- **Status:** Settings → Languages → luau-lsp shows the version, the solver in use and the Rojo project, with **Restart** and **Log** buttons. **Luau: Restart Language Server** and **Luau: Show Language Server Log** are in the command palette.
+- **Fallback:** if luau-lsp can't start or stops, Umbra switches back to the built-in engine, so completions keep working. It restarts luau-lsp automatically after a crash.
+
+The browser version always uses the built-in engine.
 
 ### Requiring modules and auto import
 
@@ -136,9 +153,32 @@ Umbra follows your **Rojo project** (`default.project.json`, including nested pr
 
 - **Rojo panel:** start and stop `rojo serve` with live output, then connect from Studio.
 - Install the Studio plugin, build `.rbxl` / `.rbxlx` files, generate `sourcemap.json` and create new Rojo projects.
+- **New projects** put both `Shared` (`src/shared`) and `Client` (`src/client`) in ReplicatedStorage, and `Server` (`src/server`) in ServerScriptService. `Client` runs as a Script with `RunContext` set to Client, and the project sets `"emitLegacyScripts": false` so Rojo creates `init.client.luau` as that Script. `Packages` is added after `wally install`, between Shared and Client:
+
+  ```json
+  "ReplicatedStorage": {
+    "Shared": { "$path": "src/shared", "$ignoreUnknownInstances": true },
+    "Packages": { "$path": "Packages", "$ignoreUnknownInstances": true },
+    "Client": { "$path": "src/client", "$ignoreUnknownInstances": true, "$properties": { "RunContext": { "Enum": 2 } } }
+  }
+  ```
 - Finds Rojo through Rokit, Aftman, Foreman or PATH, or installs it with one click.
 - In **roblox-ts projects** it runs `rbxtsc -w` alongside Rojo.
 - **Auto-start** when a project opens is optional (Settings → Rojo).
+
+#### Two-way sync (Studio → files)
+
+Rojo normally syncs one way, from your files into Studio. The Rojo panel's **Two-way sync** card covers the other direction:
+
+- **Script edits, live:** in Studio, open the Rojo plugin's settings and turn on **Two-Way Sync**. Edits you make to scripts in Studio are written to your files, and Umbra reloads the open tabs as they change. This is Rojo's experimental feature, and it only covers changes to existing scripts.
+- **Everything, when you save in Studio:** choose the place file you save from Studio (**File → Save to File**), then click **Sync Back Now**. Rojo's `syncback` writes new scripts, parts, models and properties from the place into your project. Turn on **Sync back every time Studio saves this file** to do it automatically on each save while Rojo is serving. This needs Rojo 7.7 or newer.
+- **Safe to try:** Umbra shows what will be written and removed before the first sync back, and every time files would be deleted. It backs up every file it touches first (the last 5 backups are kept in `%APPDATA%\Umbra\syncback-backups`), and **Undo Last Sync Back** puts them back.
+
+Automatic sync back only runs while Rojo is serving. That way Studio already has the edits you made in Umbra. Otherwise, a save from Studio could overwrite them with an older copy.
+
+#### Files changed outside Umbra
+
+In the desktop app, Umbra watches the open folder. When a file changes on disk (from Studio, Rojo, Roblox's own Script Sync, git or another program), the Explorer and IntelliSense update. Open tabs reload in place, and `Ctrl+Z` brings back the previous text. If you have unsaved changes to that file, Umbra asks whether to load the disk version or keep yours.
 
 ### Packages: Wally and pesde
 
@@ -304,10 +344,13 @@ If the custom installer can't be compiled, `Build Installer.bat` makes a standar
 
 Installed copies update themselves from the newest release on GitHub that has an `Umbra-Setup-<version>.exe` attached.
 
-1. Raise `"version"` in `package.json` (for example `1.0.0` → `1.1.0`). Only a higher version counts as an update.
-2. Push your changes to GitHub.
-3. Run **Build Installer.bat**.
-4. Run **Publish Release.bat**. It creates the release `v<version>` with the installer attached, using the [GitHub CLI](https://cli.github.com), and signs you in the first time. Without the GitHub CLI, it opens GitHub's "new release" page and shows the installer for you to drag in.
+1. Push your changes to GitHub.
+2. Run **Publish Release.bat**. It:
+   - compares `"version"` in `package.json` with the newest release on GitHub, and offers to raise it (patch, minor or major) when it isn't higher, because installed copies only update to a higher version
+   - rebuilds the installer when the current build isn't that version, so the release tag and the installer always match
+   - creates the release `v<version>` with `Umbra-Setup-<version>.exe` attached, using the [GitHub CLI](https://cli.github.com). It signs you in the first time. Without the GitHub CLI, it opens GitHub's "new release" page and shows the installer for you to drag in.
+
+A release's tag and its installer must have the same version. A release tagged `v1.0.1` that carries `Umbra-Setup-1.0.0.exe` would install 1.0.0 again. Umbra spots this, doesn't offer it as an update, and explains why.
 
 The release notes are written by GitHub from your commits. To write your own, put them in `release-notes.md` before publishing; they appear in Umbra's update window. The repository the app checks is set in `package.json` under `"umbra": { "updateRepo": "x6nny/Umbra" }`.
 
@@ -332,6 +375,9 @@ src/
   js/luau-modules.js     cross-file module resolution through Rojo projects
   js/luau-imports.js     auto import of services and modules
   js/roblox-api.js       Roblox API data for completions and hover
+  js/roblox-dump.js      downloads the latest Roblox API dump and docs
+  js/luau-lsp.js         luau-lsp client (Language Server Protocol)
+  js/disksync.js         reloads files changed outside Umbra
   js/rbxts.js            roblox-ts typings and project loading
   js/rojo.js             Rojo panel
   js/wally.js            Packages panel (Wally and pesde)
@@ -347,7 +393,9 @@ src/
 electron/
   main.js                desktop app: window, file access, app:// protocol
   preload.js             bridge between the page and the desktop app
-  rojo.js                runs and installs Rojo, Wally and pesde
+  rojo.js                runs and installs Rojo, Wally, pesde and luau-lsp
+  luau-lsp.js            runs luau-lsp, its type definitions and the Rojo sourcemap
+  syncback-backup.js     backups for Rojo sync back (Undo Last Sync Back)
   git.js                 runs git
   updater.js             checks GitHub releases, downloads and starts updates
   mcp-server.js          MCP server (HTTP)
@@ -380,6 +428,15 @@ Install [git](https://git-scm.com/downloads), make sure it's on your PATH, and r
 **The installer build stops with a "symbolic link" error.**
 Run `Build Installer.bat` once as administrator.
 
+**luau-lsp shows an error in the status bar.**
+Click it to see the log. The first start needs internet to download luau-lsp and the Roblox definitions. After that, cached copies are used. If instance paths like `game.ReplicatedStorage.X` aren't understood, check that Rojo is installed (Rojo panel), because the sourcemap comes from Rojo.
+
+**Sync back says it needs Rojo 7.7.**
+Umbra uses the Rojo it finds first: Rokit, Aftman or Foreman, then PATH, then its own copy. If yours comes from a toolchain file, raise the Rojo version in `rokit.toml` (or `aftman.toml` / `foreman.toml`) and install it again. Then reinstall the Studio plugin from the Rojo panel so it matches.
+
+**Some Roblox class or enum is missing.**
+Run **Roblox: Update API Data** from the command palette. It needs internet once, and then the data is kept for offline use.
+
 **An AI app can't reach Umbra.**
 Umbra has to be running with the MCP server turned on (Settings → AI (MCP)). If you reinstalled to a different folder, copy the setup command again.
 
@@ -395,6 +452,7 @@ Umbra used to be called **Code Editor**.
 ## Built with
 
 - [Monaco Editor](https://microsoft.github.io/monaco-editor/), the editor engine behind VS Code
+- [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) (optional engine), and Roblox API data from the [Roblox Client Tracker](https://github.com/MaximumADHD/Roblox-Client-Tracker)
 - [Electron](https://www.electronjs.org/) for the desktop app
 - [electron-builder](https://www.electron.build/) for packaging
 - Works with [Rojo](https://rojo.space/), [Wally](https://wally.run/), [pesde](https://pesde.dev/) and [roblox-ts](https://roblox-ts.com/)

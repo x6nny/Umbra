@@ -172,8 +172,9 @@
           detail: m.detail,
           documentation: m.doc ? { value: m.doc } : undefined,
           range,
-          sortText: (m.kind === 'enummember' ? String(i).padStart(4, '0') : String(m.depth || 0)) + (m.name[0] === '_' ? '~' : '') + m.name
+          sortText: (m.deprecated ? 'z' : '') + (m.kind === 'enummember' ? String(i).padStart(4, '0') : String(m.depth || 0)) + (m.name[0] === '_' ? '~' : '') + m.name
         };
+        if (m.deprecated) item.tags = [(monaco.languages.CompletionItemTag || {}).Deprecated || 1];
         if (m.kind === 'method' || m.kind === 'fn') {
           const hasParams = m.params && m.params.length > 0;
           item.insertText = hasParams ? `${m.name}($0)` : `${m.name}()`;
@@ -288,11 +289,17 @@
     const SIGNAL = API.commonMethods;
     const SIGNAL_METHODS = { Connect: SIGNAL.Connect, Once: SIGNAL.Once, Wait: SIGNAL.Wait, ConnectParallel: SIGNAL.ConnectParallel };
 
-    const allEvents = new Set();
-    for (const s in API.services) for (const k in API.services[s]) if (API.services[s][k].kind === 'event') allEvents.add(k);
-    for (const k in API.instance) if (API.instance[k].kind === 'event') allEvents.add(k);
-    for (const k in API.common) if (API.common[k].kind === 'event') allEvents.add(k);
-    allEvents.add('Event');
+    let allEvents = new Set();
+    const collectEvents = () => {
+      const set = new Set();
+      for (const s in API.services) for (const k in API.services[s]) if (API.services[s][k].kind === 'event') set.add(k);
+      for (const k in API.instance) if (API.instance[k].kind === 'event') set.add(k);
+      for (const k in API.common) if (API.common[k].kind === 'event') set.add(k);
+      set.add('Event');
+      allEvents = set;
+    };
+    collectEvents();
+    CE.on('roblox-api', collectEvents); // the full API dump arrived (roblox-dump.js)
 
     function serviceOf(name, services) {
       if (services[name]) return services[name];
@@ -359,12 +366,16 @@
 
     monaco.languages.registerCompletionItemProvider('luau', {
       triggerCharacters: ['.', ':', '"', "'"],
-      provideCompletionItems(model, position) {
+      provideCompletionItems(model, position, context) {
         // auto-import: ";rep" → ReplicatedStorage (adds the GetService / require line)
         const I = CE.LuauImports;
         const hit = I && !inCommentOrString(model, position) ? I.match(model, position) : null;
         if (hit && hit.prefixed) return I.items(model, position, hit).then(s => ({ suggestions: s }));
-        const r = withModules(() => this.provideCompletionSync(model, position));
+        const builtin = () => withModules(() => this.provideCompletionSync(model, position));
+        // luau-lsp answers when it's running; the built-in engine covers for it if it errors or times out
+        const LSP = CE.LuauLsp;
+        // …and when luau-lsp has nothing (e.g. a package it can't type, or Scribe's typed tree on the old solver)
+        const r = LSP && LSP.serves(model) ? LSP.completion(model, position, context).then(x => (x && x.suggestions.length ? x : builtin()), () => builtin()) : builtin();
         if (!hit) return r;
         return Promise.resolve(r).then(async (res) => {
           const extra = await I.items(model, position, hit);
@@ -373,6 +384,7 @@
           return { suggestions: res.suggestions.concat(extra.filter(e => e.additionalTextEdits.length || !have.has(e.insertText))) };
         });
       },
+      resolveCompletionItem(item) { return item && item.__lsp && CE.LuauLsp ? CE.LuauLsp.resolveCompletion(item) : item; },
       provideCompletionSync(model, position) {
         const word = model.getWordUntilPosition(position);
         const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
@@ -504,7 +516,7 @@
       if (API.libs[base] && API.libs[base][last]) return API.libs[base][last];
       if (API.datatypes[base] && API.datatypes[base][last]) return API.datatypes[base][last];
       if (parts[0] === 'Enum') {
-        if (parts.length === 2 && API.enums[last]) return { kind: 'prop', name: 'Enum.' + last, sig: ': Enum', doc: API.enums[last].length + ' items', owner: null };
+        if (parts.length === 2 && API.enums[last]) return { kind: 'prop', name: 'Enum.' + last, sig: ': Enum', doc: ((API.enumDocs && API.enumDocs[last]) ? API.enumDocs[last] + '\n\n' : '') + API.enums[last].length + ' items: ' + API.enums[last].slice(0, 12).join(', ') + (API.enums[last].length > 12 ? ', …' : ''), owner: null };
         if (parts.length === 3) return { kind: 'prop', name: chain, sig: ': EnumItem', doc: '', owner: null };
       }
       if (base === 'game') {
@@ -536,7 +548,20 @@
     }
 
     monaco.languages.registerHoverProvider('luau', {
-      provideHover(model, position) { return withModules(() => this.provideHoverSync(model, position)); },
+      provideHover(model, position) {
+        const LSP = CE.LuauLsp;
+        if (LSP && LSP.serves(model)) {
+          const builtin = () => withModules(() => this.provideHoverSync(model, position));
+          return LSP.hover(model, position).then(async (h) => {
+            // luau-lsp couldn't type it ("any" / error type): Umbra's own engine may know more
+            const text = h ? h.contents.map(c => c.value).join('\n') : '';
+            if (h && !/:\s*(any|\*error-type\*|unknown)\s*(\n|```|$)/.test(text)) return h;
+            const b = await builtin();
+            return b || h;
+          }, builtin);
+        }
+        return withModules(() => this.provideHoverSync(model, position));
+      },
       provideHoverSync(model, position) {
         const w = model.getWordAtPosition(position);
         if (!w) return null;
@@ -579,7 +604,11 @@
     monaco.languages.registerSignatureHelpProvider('luau', {
       signatureHelpTriggerCharacters: ['(', ','],
       signatureHelpRetriggerCharacters: [','],
-      provideSignatureHelp(model, position) { return withModules(() => this.provideSignatureSync(model, position)); },
+      provideSignatureHelp(model, position, token, context) {
+        const LSP = CE.LuauLsp;
+        if (LSP && LSP.serves(model)) return LSP.signature(model, position, context).then(x => x || withModules(() => this.provideSignatureSync(model, position)), () => withModules(() => this.provideSignatureSync(model, position)));
+        return withModules(() => this.provideSignatureSync(model, position));
+      },
       provideSignatureSync(model, position) {
         const ta = typesFor(model);
         if (ta) {
@@ -664,6 +693,14 @@
         children: toSymbols(s.children || [])
       }));
     }
+    // Go to Definition (F12 / Ctrl+Click): luau-lsp only
+    if (monaco.languages.registerDefinitionProvider) monaco.languages.registerDefinitionProvider('luau', {
+      provideDefinition(model, position) {
+        const LSP = CE.LuauLsp;
+        return LSP && LSP.serves(model) ? LSP.definition(model, position).catch(() => null) : null;
+      }
+    });
+
     monaco.languages.registerDocumentSymbolProvider('luau', {
       displayName: 'Luau',
       provideDocumentSymbols(model) { return toSymbols(analysis(model).symbols); }
@@ -684,7 +721,8 @@
     const timers = new WeakMap();
     CE.luauValidate = function (model, enabled) {
       if (!model || model.isDisposed() || model.getLanguageId() !== 'luau') return;
-      if (!enabled) { monaco.editor.setModelMarkers(model, 'luau', []); return; }
+      // luau-lsp reports syntax errors itself (marker owner 'luau-lsp')
+      if (!enabled || (CE.LuauLsp && CE.LuauLsp.serves(model))) { monaco.editor.setModelMarkers(model, 'luau', []); return; }
       const r = analysis(model);
       monaco.editor.setModelMarkers(model, 'luau', r.diagnostics.map(d => ({
         severity: d.severity === 'warning' ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Error,

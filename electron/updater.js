@@ -28,6 +28,12 @@ function compareVersions(a, b) {
   return 0;
 }
 
+/** Version in an installer's file name: Umbra-Setup-1.2.3.exe -> 1.2.3 */
+function assetVersion(name) {
+  const m = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)/.exec(String(name || '').replace(/\.exe$/i, ''));
+  return m ? m[1] : null;
+}
+
 function createUpdater({ root, send }) {
   let pkg = {};
   try { pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); } catch (e) { /* keep defaults */ }
@@ -47,11 +53,20 @@ function createUpdater({ root, send }) {
     if (res.status === 403 || res.status === 429) throw new Error('GitHub is limiting requests right now. Try again in a little while.');
     if (!res.ok) throw new Error('GitHub answered ' + res.status + '.');
     const rel = await res.json();
-    const version = String(rel.tag_name || rel.name || '').replace(/^v/i, '');
-    const assets = rel.assets || [];
-    const a = assets.find(x => /^Umbra-Setup-.*\.exe$/i.test(x.name)) || assets.find(x => /setup.*\.exe$/i.test(x.name)) || assets.find(x => /\.exe$/i.test(x.name));
+    const tag = String(rel.tag_name || rel.name || '').replace(/^v/i, '');
+    const assets = (rel.assets || []).filter(x => /\.exe$/i.test(x.name));
+    // prefer the installer built for this tag; otherwise the newest Umbra-Setup-x.y.z.exe
+    const a = assets.find(x => assetVersion(x.name) && compareVersions(assetVersion(x.name), tag) === 0)
+      || assets.filter(x => /^Umbra-Setup-/i.test(x.name)).sort((x, y) => compareVersions(assetVersion(y.name) || '0', assetVersion(x.name) || '0'))[0]
+      || assets.find(x => /setup/i.test(x.name)) || assets[0];
+    // The installer decides which version actually gets installed. A release tagged v1.0.1 that
+    // carries Umbra-Setup-1.0.0.exe would install 1.0.0 again, so trust the file's version.
+    const fileVersion = a ? assetVersion(a.name) : null;
+    const version = fileVersion && compareVersions(fileVersion, tag) < 0 ? fileVersion : tag;
     latest = {
       version,
+      tag,
+      mismatch: fileVersion && compareVersions(fileVersion, tag) !== 0 ? { tag, file: fileVersion, name: a.name } : null,
       name: rel.name || 'Umbra ' + version,
       notes: rel.body || '',
       url: rel.html_url,
@@ -146,4 +161,4 @@ function createUpdater({ root, send }) {
   return { check, download, cancel, install, info: () => ({ version: app.getVersion(), repo: REPO, packaged: app.isPackaged, installed }) };
 }
 
-module.exports = { createUpdater, compareVersions };
+module.exports = { createUpdater, compareVersions, assetVersion };

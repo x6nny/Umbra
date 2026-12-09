@@ -1,7 +1,7 @@
 {
   "name": "umbra",
   "productName": "Umbra",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Umbra — a VS Code-style code editor for Luau and roblox-ts with a theme editor.",
   "main": "electron/main.js",
   "private": true,

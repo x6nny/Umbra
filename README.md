@@ -9,6 +9,12 @@
   Luau and roblox-ts IntelliSense · Rojo · Wally &amp; pesde · Git · AI tools over MCP · themes
 </p>
 
+<p align="center">
+  <a href="Umbra%20Preview.mp4"><img src="docs/preview.webp" width="880" alt="Umbra in action: typed IntelliSense, the Color3 picker, the Markdown preview and themes"></a>
+  <br>
+  <a href="Umbra%20Preview.mp4"><b>▶ Watch the full preview</b></a> (56 seconds)
+</p>
+
 ---
 
 Umbra is a desktop code editor for Windows built for writing Roblox games outside of Roblox Studio. It runs on **Monaco**, the same editor engine as VS Code, so editing, shortcuts and multi-cursor work the way you'd expect. On top of that it adds Roblox-specific tooling:

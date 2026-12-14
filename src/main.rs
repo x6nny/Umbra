@@ -3,17 +3,24 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actions;
+mod asset_preview;
 mod assets;
+mod crash;
+mod keymap;
 mod lsp;
+mod lsp_docs;
 mod luau_core;
 mod mcp;
 mod package;
+mod package_index;
 mod pesde;
 mod project;
 mod roblox_api;
 mod settings;
+mod setup;
 mod snippets;
 mod sourcemap;
+mod terminal;
 mod themes;
 mod tools;
 mod updater;
@@ -43,11 +50,25 @@ fn register_luau(cx: &mut App) {
 }
 
 fn main() {
+    // Panics are written to a crash report (a release build has no console).
+    crash::install();
+    // Debug builds only: UMBRA_TEST_CRASH=1 panics, to try the crash report.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("UMBRA_TEST_CRASH").is_some() {
+        panic!("test crash (UMBRA_TEST_CRASH)");
+    }
     // `umbra --mcp-stdio`: the stdio bridge AI apps launch (no window).
     if std::env::args().any(|a| a == "--mcp-stdio") {
         mcp::run_stdio_bridge();
         return;
     }
+    // Started as the installer (Umbra-GPUI-Setup-x.y.z.exe, or by the updater) or as the
+    // uninstaller (`umbra --uninstall`).
+    if let Some(mode) = setup::mode() {
+        setup::ui::run(mode);
+        return;
+    }
+    setup::clean_old_copies();
     gpui_kit::application().with_assets(assets::AppAssets).run(|cx| {
         gpui_kit::init(cx);
         register_luau(cx);
@@ -56,6 +77,8 @@ fn main() {
             roblox_api::load_cached();
         });
         actions::bind_keys(cx);
+        // Custom keybindings (keybindings.json) over the defaults.
+        keymap::apply(cx);
         cx.on_action(|_: &actions::Quit, cx| cx.quit());
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

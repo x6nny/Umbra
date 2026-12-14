@@ -286,6 +286,10 @@ impl LspClient {
             DAY,
         )
         .ok();
+        if let Some(d) = docs.clone() {
+            let defs = defs.clone();
+            std::thread::spawn(move || crate::lsp_docs::load(&d, &defs));
+        }
         let mut fflags = roblox_flags();
         fflags.insert("LuauSolverV2".into(), json!(if settings.new_solver { "true" } else { "false" }));
 
@@ -298,9 +302,8 @@ impl LspClient {
                 } else {
                     c.arg(format!("--definitions:@roblox={}", defs.display()));
                 }
-                if let Some(d) = &docs {
-                    c.arg(format!("--docs={}", d.display()));
-                }
+                // No --docs: luau-lsp would keep the whole 7 MB file in memory (~45 MB). Umbra
+                // adds the docs to hovers and completions itself (lsp_docs.rs).
                 c.arg("--no-flags-enabled");
                 c.current_dir(&root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
                 Ok(c.spawn()?)
@@ -795,6 +798,15 @@ impl CompletionProvider for LuauProvider {
             json!({ "textDocument": { "uri": self.uri }, "position": self.position(rope, offset), "context": ctx }),
             Duration::from_secs(10),
         );
+        // `obj.` / `obj:`: obj's type picks the docs for the members.
+        let receiver = matches!(before, Some('.' | ':')).then(|| receiver_before(rope, start)).flatten();
+        let receiver_hover = receiver.as_ref().map(|(_, at)| {
+            self.client.request(
+                "textDocument/hover",
+                json!({ "textDocument": { "uri": self.uri }, "position": self.position(rope, *at) }),
+                Duration::from_secs(10),
+            )
+        });
         cx.background_spawn(async move {
             let v = fut.await?;
             if v.is_null() {
@@ -804,6 +816,13 @@ impl CompletionProvider for LuauProvider {
                 CompletionResponse::Array(a) => a,
                 CompletionResponse::List(l) => l.items,
             };
+            if let Some(docs) = crate::lsp_docs::get() {
+                let recv_type = match receiver_hover {
+                    Some(rh) => rh.await.ok().and_then(|v| v["contents"]["value"].as_str().and_then(crate::lsp_docs::type_name)),
+                    None => None,
+                };
+                add_completion_docs(&mut items, &docs, recv_type.as_deref(), receiver.as_ref().map(|(n, _)| n.as_str()));
+            }
             items.extend(snippets);
             Ok(CompletionResponse::Array(prepare_items(items, &prefix, range, Some(&text))))
         })
@@ -811,6 +830,67 @@ impl CompletionProvider for LuauProvider {
 
     fn is_completion_trigger(&self, _offset: usize, new_text: &str, _cx: &mut App) -> bool {
         new_text.chars().any(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | ':' | '"' | '/' | '@'))
+    }
+}
+
+/// The identifier before a `.` / `:` that ends just before `start`, and the offset of its last
+/// character (for a hover there).
+fn receiver_before(rope: &Rope, start: usize) -> Option<(String, usize)> {
+    let sep_len = 1;
+    let end = start.checked_sub(sep_len)?;
+    let mut chars = rope.chars_at(end).reversed();
+    let mut name = String::new();
+    let mut len = 0;
+    for c in chars.by_ref() {
+        if c.is_alphanumeric() || c == '_' {
+            name.insert(0, c);
+            len += c.len_utf8();
+        } else {
+            // `foo().Bar` / `a[1].B`: luau-lsp can still say the type at the closing bracket.
+            if name.is_empty() && matches!(c, ')' | ']') {
+                return Some((String::new(), end - c.len_utf8()));
+            }
+            break;
+        }
+    }
+    let last = name.chars().last().map(char::len_utf8).unwrap_or(1);
+    (len > 0).then(|| (name, end - last))
+}
+
+/// The word at `offset` and, after `obj.` / `obj:`, the receiver.
+fn word_and_receiver(rope: &Rope, offset: usize) -> (String, Option<(String, usize)>) {
+    let is_w = |c: char| c.is_alphanumeric() || c == '_';
+    let back: usize = rope.chars_at(offset).reversed().take_while(|c| is_w(*c)).map(char::len_utf8).sum();
+    let fwd: usize = rope.chars_at(offset).take_while(|c| is_w(*c)).map(char::len_utf8).sum();
+    let start = offset - back;
+    let word = rope.slice(start..offset + fwd).to_string();
+    let receiver = matches!(rope.chars_at(start).reversed().next(), Some('.' | ':')).then(|| receiver_before(rope, start)).flatten();
+    (word, receiver)
+}
+
+/// Fills in the docs luau-lsp leaves empty (it runs without its docs file).
+fn add_completion_docs(items: &mut [CompletionItem], docs: &crate::lsp_docs::Docs, recv_type: Option<&str>, recv_name: Option<&str>) {
+    let empty = |i: &CompletionItem| match &i.documentation {
+        None => true,
+        Some(lsp_types::Documentation::String(s)) => s.is_empty(),
+        Some(lsp_types::Documentation::MarkupContent(m)) => m.value.is_empty(),
+    };
+    for item in items.iter_mut().filter(|i| empty(i)) {
+        let label = item.label.as_str();
+        // Methods say their class first: "(Players) -> {Player}".
+        let from_detail = item.detail.as_deref().and_then(|d| d.strip_prefix('(')).and_then(|d| d.split([',', ')']).next()).map(str::trim);
+        let doc = match (recv_type, recv_name) {
+            (None, None) => docs.global(label),
+            _ => from_detail
+                .filter(|c| c.chars().all(|ch| ch.is_alphanumeric() || ch == '_') && c.chars().next().is_some_and(|ch| ch.is_uppercase()))
+                .and_then(|c| docs.member(c, label))
+                .or_else(|| recv_type.and_then(|t| docs.member(t, label)))
+                .or_else(|| recv_name.filter(|n| !n.is_empty()).and_then(|n| docs.member(n, label))),
+        };
+        if let Some(d) = doc {
+            item.documentation =
+                Some(lsp_types::Documentation::MarkupContent(lsp_types::MarkupContent { kind: lsp_types::MarkupKind::Markdown, value: d }));
+        }
     }
 }
 
@@ -957,6 +1037,10 @@ fn merge_additional_edits(item: &mut CompletionItem, text: &str) {
 
 impl HoverProvider for LuauProvider {
     fn hover(&self, rope: &Rope, offset: usize, _window: &mut Window, cx: &mut App) -> Task<Result<Option<Hover>>> {
+        // An asset id (rbxassetid://…): its preview instead of the string's type.
+        if let Some(task) = crate::asset_preview::hover(rope, offset, cx) {
+            return task;
+        }
         if !self.client.is_ready() {
             return Task::ready(Ok(None));
         }
@@ -966,12 +1050,43 @@ impl HoverProvider for LuauProvider {
             json!({ "textDocument": { "uri": self.uri }, "position": self.position(rope, offset) }),
             Duration::from_secs(10),
         );
+        // For `obj.Prop` luau-lsp only says the property's type: the docs need obj's type.
+        let (word, receiver) = word_and_receiver(rope, offset);
+        let receiver_hover = receiver.as_ref().map(|(_, at)| {
+            self.client.request(
+                "textDocument/hover",
+                json!({ "textDocument": { "uri": self.uri }, "position": self.position(rope, *at) }),
+                Duration::from_secs(10),
+            )
+        });
         cx.background_spawn(async move {
             let v = fut.await?;
             if v.is_null() {
                 return Ok(None);
             }
-            Ok(Some(serde_json::from_value(v)?))
+            let mut hover: lsp_types::Hover = serde_json::from_value(v)?;
+            if let (Some(docs), lsp_types::HoverContents::Markup(m)) = (crate::lsp_docs::get(), &mut hover.contents) {
+                use crate::lsp_docs::Subject;
+                let mut doc = match crate::lsp_docs::subject(&m.value) {
+                    Some(Subject::Member(c, n)) => docs.member(&c, &n),
+                    Some(Subject::Global(n)) => docs.global(&n),
+                    Some(Subject::Type(t)) => docs.global(&t),
+                    None => None,
+                };
+                if doc.is_none() && !word.is_empty() {
+                    match (receiver, receiver_hover) {
+                        (Some((recv_name, _)), Some(rh)) => {
+                            let ty = rh.await.ok().and_then(|v| v["contents"]["value"].as_str().and_then(crate::lsp_docs::type_name));
+                            doc = ty.and_then(|t| docs.member(&t, &word)).or_else(|| docs.member(&recv_name, &word));
+                        }
+                        _ => doc = docs.global(&word),
+                    }
+                }
+                if let Some(d) = doc {
+                    m.value = crate::lsp_docs::with_docs(&m.value, &d);
+                }
+            }
+            Ok(Some(hover))
         })
     }
 }

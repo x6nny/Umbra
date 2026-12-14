@@ -400,6 +400,12 @@ pub fn import_vscode(json: &Value, fallback_name: &str) -> UTheme {
             ui.insert(k.to_string(), v);
         }
     }
+    // The terminal's ANSI colors keep VS Code's names.
+    for k in crate::terminal::ANSI_KEYS {
+        if let Some(v) = pick(&[k]) {
+            ui.insert(k.to_string(), v);
+        }
+    }
     // tokenColors → (scope, foreground, fontStyle)
     let mut entries: Vec<(String, Option<String>, Option<String>)> = Vec::new();
     for tc in json.get("tokenColors").and_then(Value::as_array).into_iter().flatten() {

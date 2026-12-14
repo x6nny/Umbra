@@ -1,6 +1,6 @@
 [package]
 name = "umbra"
-version = "0.1.0"
+version = "0.1.5"
 edition = "2024"
 description = "Umbra: a code editor for Roblox, built with GPUI"
 
@@ -15,9 +15,11 @@ lsp-types = { version = "=0.97.0", features = ["proposed"] }
 notify = "8"
 tree-sitter-luau = "1.2"
 regex = "1"
+alacritty_terminal = "0.26"
 ignore = "0.4"
 similar = "2"
 flate2 = "1"
+toml = "0.8"
 trash = "5"
 
 [dev-dependencies]

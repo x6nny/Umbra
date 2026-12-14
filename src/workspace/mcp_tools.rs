@@ -591,7 +591,7 @@ impl Workspace {
         let rel = |p: &Path| p.strip_prefix(&root).unwrap_or(p).to_string_lossy().replace('\\', "/");
         let mut out: Vec<(String, u32, u32, String, String)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        for (p, list) in &self.diags {
+        for (p, list) in &self.all_problems() {
             if want.as_ref().is_some_and(|w| !same_path(w, p)) {
                 continue;
             }

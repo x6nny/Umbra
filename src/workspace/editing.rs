@@ -419,6 +419,13 @@ impl Workspace {
 
     pub(super) fn on_format_document(&mut self, _: &FormatDocument, window: &mut Window, cx: &mut Context<Self>) {
         let Some((ix, ed)) = self.active_editor() else { return };
+        // StyLua, when it's on.
+        if let Some(text) = self.stylua_format(ix, window, cx) {
+            if let Some(text) = text {
+                Self::replace_all_text(&ed, text, window, cx);
+            }
+            return;
+        }
         match self.formatted(ix, cx) {
             Some(text) => Self::replace_all_text(&ed, text, window, cx),
             None if !matches!(self.docs[ix].lang, "luau" | "json") => window.push_notification("Umbra can format Luau and JSON files.", cx),

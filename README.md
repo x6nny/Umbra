@@ -1,14 +1,5 @@
-# Umbra (GPUI)
-
-A rewrite of [Umbra](https://github.com/x6nny/Umbra), the code editor for Roblox, in Rust with
-[GPUI](https://www.gpui.rs), the GPU-accelerated UI framework from Zed, using the
-[GPUI Kit](https://gpui-kit.com) components. It is a native app with no browser engine inside,
-so it starts fast and uses far less memory than the Electron version.
-
-This is a separate project. It doesn't touch the Electron Umbra or its settings, and the two can
-be installed side by side.
-
-![Umbra GPUI](docs/screenshot.png)
+# Umbra 
+![Umbra](assets/Umbra%20Icon.png)
 
 ## Build and run (Windows)
 
@@ -24,10 +15,17 @@ be installed side by side.
 
 ### Installer and updates
 
-**`Build Installer.bat`** builds `umbra.exe` and then `dist\Umbra-GPUI-Setup-x.y.z.exe` with
-[Inno Setup 6](https://jrsoftware.org/isdl.php) (`winget install JRSoftware.InnoSetup`). The
-installer needs no admin rights, adds Start menu and desktop shortcuts, and can add **Open with
-Umbra** to Explorer's menus.
+**`Build Installer.bat`** builds `umbra.exe` and copies it to `dist\Umbra-GPUI-Setup-x.y.z.exe`.
+Umbra is its own installer: started with "Setup" in its file name it opens Umbra's setup window
+instead of the editor. Pick where to install it (no admin rights needed) and which of these you
+want: Start menu and desktop shortcuts, **Open with Umbra** in Explorer, opening `.luau` / `.lua`
+files with Umbra, and adding Umbra to PATH (`umbra .` in a terminal). Running it again over an
+install updates it and keeps your choices.
+
+The uninstaller is `umbra.exe --uninstall`, which is what Windows' **Installed apps** runs. It
+removes everything the installer added and, if you tick it, your settings and downloaded tools.
+It replaces the earlier Inno Setup installer: an Inno install updates in place, and its entry in
+Installed apps becomes this one.
 
 Installed copies update themselves: Umbra checks the GitHub releases of the update repository
 (Settings → Updates; `x6nny/UmbraRust` by default) on start and every 6 hours. To ship an update,
@@ -46,13 +44,32 @@ that weren't installed with the installer open the download page instead.
 - **Editor commands:** toggle comment (`Ctrl+/`), move and copy lines, add the next match to the
   selection (`Ctrl+D`) or select all matches (`Ctrl+Shift+L`), word wrap, **Format Document**
   (`Shift+Alt+F`; Umbra's Luau re-indenter, JSON and project files), format on save, Go to Line,
-  Go to Symbol (`Ctrl+Shift+O`), Reopen Closed Editor, and a Keyboard Shortcuts page.
+  Go to Symbol (`Ctrl+Shift+O`), Reopen Closed Editor.
+- **Custom keyboard shortcuts** (Help: Keyboard Shortcuts, `Ctrl+K Ctrl+S`): every command with its
+  shortcut. Click the pencil and press new keys (a second key within a moment makes a two-key
+  shortcut), remove one, or reset it; shortcuts used twice are flagged. Commands without a shortcut
+  can get one. Changes are saved in `keybindings.json` in Umbra's data folder, which you can also
+  edit by hand (it applies when you save it).
+- **Selene and StyLua** (Settings → Linting & Formatting, both off by default): Selene's warnings
+  in the editor and Problems as you type (with the project's `selene.toml`, or Roblox's standard
+  library), and StyLua formatting on save and with Format Document (with the project's
+  `stylua.toml`). Umbra uses your Rokit / Aftman / Foreman / PATH copy, or downloads them.
 - **Outline** at the bottom of the Explorer and **breadcrumbs** above the editor (Luau, roblox-ts
   and Markdown headings).
 - **Color3 swatches** next to `Color3.fromRGB/new/fromHex(...)`; **Pick Color** (`Ctrl+Shift+C`)
   edits the one under the cursor (or inserts one) live and keeps its form. Escape or Cancel puts
   the original back.
 - Tabs can be dragged to reorder and closed with a middle click.
+- **Split view:** see up to 4 scripts side by side. `Ctrl+\` (or **Split Right** on a tab's
+  right-click menu) moves the current tab to a new split; drag a tab to the right side of an editor
+  to split there, or onto another split to move it. Each split has its own tabs; click into one to
+  work in it, or use `Ctrl+K Ctrl+Left / Right`. A split closes with its last tab, and splits come
+  back when Umbra reopens.
+- **Tabs in their own window:** drag a tab outside the Umbra window (or **Move to New Window** on
+  its right-click menu) and it opens in a window there, with IntelliSense, diagnostics, Git markers,
+  `Ctrl+S` and the editing shortcuts. **Back to main window** or closing that window puts the tab
+  back. Moving a tab between windows keeps unsaved changes and the cursor, but starts a fresh undo
+  history.
 
 **IntelliSense**
 
@@ -61,7 +78,11 @@ that weren't installed with the installer open the download page instead.
   - **Auto import** of services and modules, and Umbra's **snippets** (`fori`, `module`,
     `datastore`, `leaderstats`, `tween`, `raycast`…).
   - Uses your Rokit, Aftman, Foreman or PATH luau-lsp, or downloads it; loads the current Roblox
-    definitions, docs and the Luau flags Roblox runs with. **New type solver** switch.
+    definitions and the Luau flags Roblox runs with.
+  - **Lean by default:** luau-lsp runs with the new type solver and without its 7 MB docs file,
+    which it would hold in memory. Umbra adds the Roblox docs to hovers and completions itself.
+    luau-lsp uses about 60 MB this way (about 160 MB the old way). The old solver is still a
+    switch in Settings, at about 110 MB.
   - Rojo projects and Wally/pesde packages resolve through `rojo sourcemap --watch`, or Umbra's
     own Rojo-compatible sourcemap generator when Rojo is missing.
 - **Built-in Roblox API IntelliSense** when luau-lsp is off or not running yet: completions and
@@ -70,6 +91,8 @@ that weren't installed with the installer open the download page instead.
   Deprecated members are struck through. **Roblox: Update API Data** downloads the full API dump
   and docs Roblox Studio exports (cached, so it works offline). Umbra's own syntax check marks
   errors. (The Electron app's own type engine isn't ported: luau-lsp does type checking.)
+- **Asset previews:** hover `rbxassetid://…` (or a `roblox.com/asset/?id=` or `rbxthumb://` URL)
+  to see the asset's thumbnail, name, type and creator, with a link to it on Roblox.
 - **roblox-ts:** in projects with `@rbxts` packages, Umbra runs the TypeScript language server
   (installing it with npm the first time; needs [Node.js](https://nodejs.org)) for completions,
   hover, errors and go to definition in `.ts`/`.tsx` files. The status bar shows its state.
@@ -107,6 +130,17 @@ that weren't installed with the installer open the download page instead.
 - **Wally and pesde:** switch registries at the top of the panel. Search, open a package to see
   its versions, realm or target, license, authors, dependencies and README, and add, update or
   remove it in `wally.toml` or `pesde.toml` (created for a Roblox + Rojo project if needed).
+- **Updates for your dependencies:** under In This Project, each package with a newer version
+  shows it (highlighted when it's a new major version that may change how it works). Click it to
+  update that one, or **Update All**; the refresh button checks again. Versions come from the same
+  local package lists as the Package Explorer.
+- **Package Explorer** (the search-box icon in the Packages panel, the View menu, or the command
+  palette): every package on Wally and pesde in one list (about 7,000). Search names,
+  descriptions and authors; show both registries or one; sort by recently updated, newest
+  packages, name or most versions; star packages and show **Favorites only**. Click a package to
+  open its page. The lists update every minute while the explorer is open, or with **Refresh**.
+  They come from the registries' own indexes (Git repositories on GitHub): Umbra downloads a copy
+  once (about 20 MB, kept in its data folder) and then fetches only new publishes. Needs Git.
 - **Wally Install / pesde Install** (Umbra installs the tools if needed and fixes a pesde project
   name pesde would refuse). Packages folders (`Packages`, `ServerPackages`, `DevPackages`,
   `roblox_packages`) are added to your Rojo project if nothing syncs them yet.
@@ -142,17 +176,37 @@ that weren't installed with the installer open the download page instead.
   `umbra.exe --mcp-stdio`, a small bridge to the running editor), and the URL and header for
   other apps.
 
+**Terminal**
+
+- **Integrated terminal** in the bottom panel (`` Ctrl+` ``): PowerShell 7, Windows PowerShell,
+  Command Prompt, Git Bash or WSL (whichever you have), started in the project folder. Pick the
+  default shell and font size in Settings, or start another from the **⌄** menu.
+- Several terminals at once (`` Ctrl+Shift+` ``), shown as tabs in the panel header; `exit` closes
+  one. Full colors, 10,000 lines of scrollback, mouse wheel, and full-screen programs.
+- **Copy and paste:** select with the mouse (double-click for a word, triple-click for a line).
+  `Ctrl+C` copies when text is selected and stops the running command otherwise; `Ctrl+V` or
+  right-click pastes (right-click copies when there is a selection).
+- **Ctrl+click a file path** in the output (`src/Main.server.luau:12:5`) to open it at that line.
+- Keys the shell uses (`Ctrl+W`, `Ctrl+B`, `Ctrl+N`, `Ctrl+K`…) go to the shell while the terminal
+  has focus; `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+S` and the panel shortcuts still work.
+- Tools Umbra downloaded (Rojo, Wally, luau-lsp…) are on the terminal's PATH. VS Code themes'
+  `terminal.ansi*` colors are imported.
+
 **And**
 
 - Explorer with Roblox-aware icons, New File/Folder, Rename, Delete (to the Recycle Bin), Reveal
   and Copy Path; files with errors turn red.
-- **Search across files** (`Ctrl+Shift+F`) with replace; **Problems** (`Ctrl+Shift+M`), **Output**
-  and **References** in the bottom panel (`Ctrl+J`).
+- **Search across files** (`Ctrl+Shift+F`) with replace; **Problems** (`Ctrl+Shift+M`), **Output**,
+  **References** and **Terminal** in the bottom panel (`Ctrl+J`).
 - **Markdown preview** (`Ctrl+Shift+V`) with clickable task-list checkboxes; choose how Markdown
   files open in Settings.
 - **Go to File** (`Ctrl+P`) and the **Command Palette** (`Ctrl+Shift+P`).
 - **Settings** (`Ctrl+,`): appearance (theme, font sizes, editor font, ligatures, breadcrumbs),
-  editor, Git, Luau IntelliSense, Rojo and packages, AI (MCP), updates.
+  editor, terminal, Git, Luau IntelliSense, Rojo and packages, AI (MCP), updates.
+- **Crash reports:** if Umbra crashes, the details are saved (in `crashes` in its data folder) and
+  the next start tells you, with a button to open the report.
+- A **loading screen** while Umbra opens your project and starts luau-lsp, fading into the editor
+  when it's ready (Settings → Appearance to turn it off).
 - Reopens your last folder and tabs, asks before closing with unsaved files, and opens a folder or
   file passed on the command line.
 
@@ -177,6 +231,8 @@ Settings, custom themes, the MCP config and caches are kept in `%APPDATA%\Umbra 
 | `Ctrl+Shift+C` | Pick color |
 | `Alt+Z` | Toggle word wrap |
 | `Ctrl+B` / `Ctrl+J` | Toggle sidebar / bottom panel |
+| `Ctrl+\` / `Ctrl+K Ctrl+Left` / `Right` | Split editor right / focus the split to the left / right |
+| `` Ctrl+` `` / `` Ctrl+Shift+` `` | Toggle terminal / new terminal |
 | `Ctrl+Shift+E` / `F` / `G` / `X` / `R` | Explorer / Search / Source Control / Packages / Rojo |
 | `Ctrl+Shift+M` / `Ctrl+,` | Problems / Settings |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Font size bigger / smaller / reset |
@@ -194,6 +250,8 @@ Settings, custom themes, the MCP config and caches are kept in `%APPDATA%\Umbra 
 | `src/workspace/git.rs`, `gutter.rs` | Source Control, diffs, Explorer status colors; the gutter change markers |
 | `src/workspace/search.rs` | Search and replace across files |
 | `src/workspace/wally.rs` | Wally / pesde package browser and package pages |
+| `src/workspace/package_explorer.rs` | The Package Explorer page: search, filters, sorting, favorites |
+| `src/package_index.rs` | Every Wally and pesde package, read from local copies of the registries' indexes |
 | `src/workspace/package_page.rs` | New Package and Publish |
 | `src/workspace/rojo_extra.rs` | Sync back with backups and undo, builds, sourcemap, rbxtsc |
 | `src/workspace/colors.rs` | Color3 swatches and Pick Color |
@@ -201,7 +259,11 @@ Settings, custom themes, the MCP config and caches are kept in `%APPDATA%\Umbra 
 | `src/workspace/mcp_tools.rs` | The MCP tools and their settings |
 | `src/workspace/updates.rs` | Update checks and the update window |
 | `src/workspace/bottom.rs` | Problems, Output and References |
+| `src/workspace/groups.rs` | Split view (editor groups) and tabs dragged out into their own windows |
+| `src/workspace/terminal_panel.rs` | The Terminal tab: terminal list, new / kill, shell menu |
 | `src/lsp.rs` | luau-lsp and TypeScript language server client and the editor's providers |
+| `src/lsp_docs.rs` | Roblox API docs for luau-lsp's hovers and completions |
+| `src/terminal.rs` | The terminal: shell in a pseudo console (alacritty_terminal), drawing, keys, mouse, links |
 | `src/roblox_api.rs`, `src/roblox-api.json` | Built-in Roblox API IntelliSense |
 | `src/luau_core.rs` | Luau lexer, symbols, syntax check and re-indenter |
 | `src/themes.rs` | Theme model, conversion to GPUI themes, VS Code import, custom themes |
@@ -214,7 +276,12 @@ Settings, custom themes, the MCP config and caches are kept in `%APPDATA%\Umbra 
 | `src/tools.rs` | Finds or downloads rojo, wally, pesde, luau-lsp and the TypeScript server |
 | `src/settings.rs`, `src/actions.rs`, `src/assets.rs` | Settings; commands and key bindings; icons |
 | `themes/umbra-presets.json` | The 16 built-in themes (from the Electron app, `tools/export-presets.js`) |
-| `installer/umbra.iss` | The Inno Setup installer |
+| `src/setup/` | The installer and uninstaller (umbra.exe in setup mode) |
+| `src/workspace/splash.rs` | The loading screen while Umbra opens |
+| `src/workspace/linting.rs` | Selene and StyLua |
+| `src/workspace/keybindings.rs`, `src/keymap.rs` | The Keyboard Shortcuts page; custom shortcuts (keybindings.json) |
+| `src/asset_preview.rs` | Hover previews for Roblox asset ids |
+| `src/crash.rs` | Crash reports |
 
 `cargo test` runs the unit tests (sourcemap generator, JSON-with-comments parser, completion
 filtering, auto import, snippets, search, Git status and diffs, gutter markers, Explorer status,
@@ -227,4 +294,5 @@ API, the MCP server over HTTP, update parsing and SHA-256).
 
 The Luau highlighting rules are adapted from
 [tree-sitter-luau](https://github.com/tree-sitter-grammars/tree-sitter-luau) (MIT). GPUI Kit is
-Apache-2.0, and its Lucide icons are ISC.
+Apache-2.0, and its Lucide icons are ISC. The terminal emulator is
+[alacritty_terminal](https://github.com/alacritty/alacritty) (Apache-2.0).

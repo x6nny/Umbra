@@ -543,7 +543,10 @@ impl CompletionProvider for BuiltinProvider {
 }
 
 impl HoverProvider for BuiltinProvider {
-    fn hover(&self, rope: &Rope, offset: usize, _window: &mut Window, _cx: &mut App) -> Task<Result<Option<Hover>>> {
+    fn hover(&self, rope: &Rope, offset: usize, _window: &mut Window, cx: &mut App) -> Task<Result<Option<Hover>>> {
+        if let Some(task) = crate::asset_preview::hover(rope, offset, cx) {
+            return task;
+        }
         let text = rope.to_string();
         let res = hover_at(&text, offset).map(|(name, e)| Hover {
             contents: HoverContents::Markup(MarkupContent {

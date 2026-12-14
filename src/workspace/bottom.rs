@@ -19,6 +19,7 @@ pub enum BottomTab {
     Problems,
     Output,
     References,
+    Terminal,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,7 +33,7 @@ impl Workspace {
     pub(super) fn problem_counts(&self) -> (usize, usize) {
         let mut e = 0;
         let mut w = 0;
-        for list in self.diags.values() {
+        for list in self.all_problems().values() {
             for d in list {
                 match d.severity {
                     Some(lsp_types::DiagnosticSeverity::ERROR) => e += 1,
@@ -45,8 +46,17 @@ impl Workspace {
     }
 
     pub(super) fn toggle_bottom(&mut self, tab: BottomTab, cx: &mut Context<Self>) {
-        self.bottom = if self.bottom == Some(tab) { None } else { Some(tab) };
+        if self.bottom == Some(tab) {
+            self.bottom = None;
+        } else {
+            self.set_bottom(tab);
+        }
         cx.notify();
+    }
+
+    pub(super) fn set_bottom(&mut self, tab: BottomTab) {
+        self.bottom = Some(tab);
+        self.last_bottom = tab;
     }
 
     pub(super) fn render_bottom(&self, tab: BottomTab, cx: &mut Context<Self>) -> AnyElement {
@@ -67,9 +77,13 @@ impl Workspace {
                 .border_color(if active { theme.foreground } else { theme.transparent })
                 .text_color(if active { theme.foreground } else { theme.muted_foreground })
                 .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.bottom = Some(t);
-                    cx.notify();
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if t == BottomTab::Terminal {
+                        this.show_terminal(window, cx);
+                    } else {
+                        this.set_bottom(t);
+                        cx.notify();
+                    }
                 }))
         };
         let header =
@@ -87,10 +101,12 @@ impl Workspace {
                     cx,
                 ))
                 .child(tab_btn("bt-output", "OUTPUT".into(), BottomTab::Output, cx))
+                .child(tab_btn("bt-terminal", "TERMINAL".into(), BottomTab::Terminal, cx))
                 .when(!self.references.is_empty(), |el| {
                     el.child(tab_btn("bt-refs", format!("REFERENCES {}", self.references.len()), BottomTab::References, cx))
                 })
                 .child(div().flex_1())
+                .when(tab == BottomTab::Terminal, |el| el.child(self.terminal_header(cx)))
                 .when(tab == BottomTab::Output, |el| {
                     let log = self.output_log;
                     let pick = |id: &'static str, label: &'static str, l: OutputLog, cx: &mut Context<Self>| {
@@ -106,14 +122,16 @@ impl Workspace {
                         .child(pick("ol-git", "Git", OutputLog::Git, cx))
                 })
                 .child(Button::new("bt-close").ghost().xsmall().icon(Lucide::X).tooltip("Close Panel").on_click(cx.listener(
-                    |this, _, _, cx| {
+                    |this, _, window, cx| {
                         this.bottom = None;
+                        window.focus(&this.focus, cx);
                         cx.notify();
                     },
                 )));
         let body = match tab {
             BottomTab::Problems => self.render_problems(cx),
             BottomTab::References => self.render_references(cx),
+            BottomTab::Terminal => self.render_terminal(cx),
             BottomTab::Output => {
                 let lines: Vec<SharedString> = match self.output_log {
                     OutputLog::Lsp => self.lsp_log.iter().map(|s| SharedString::from(s.clone())).collect(),
@@ -181,7 +199,8 @@ impl Workspace {
 
     fn render_problems(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        if self.diags.values().all(|v| v.is_empty()) {
+        let problems = self.all_problems();
+        if problems.values().all(|v| v.is_empty()) {
             let msg = match self.lsp_state {
                 crate::lsp::LspState::Ready => "No problems have been detected in the open files.",
                 _ => "Problems appear here once luau-lsp is running.",
@@ -194,7 +213,7 @@ impl Workspace {
             Diag(PathBuf, lsp_types::Diagnostic),
         }
         let mut rows = Vec::new();
-        for (path, list) in &self.diags {
+        for (path, list) in &problems {
             if list.is_empty() {
                 continue;
             }

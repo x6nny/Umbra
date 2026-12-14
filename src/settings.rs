@@ -5,6 +5,8 @@ use std::{fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+const SETTINGS_VERSION: u32 = 1;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -18,8 +20,23 @@ pub struct Settings {
     pub indent_guides: bool,
     /// Run luau-lsp for IntelliSense (completion, hover, diagnostics, go to definition).
     pub luau_lsp: bool,
-    /// Use Luau's new type solver (FFlag LuauSolverV2).
+    /// Use Luau's new type solver (FFlag LuauSolverV2). It uses far less memory: luau-lsp
+    /// runs in about 60 MB with it, 110 MB with the old one.
     pub new_solver: bool,
+    /// The terminal's shell: a name from the shell list ("PowerShell 7", "Command Prompt"…) or a
+    /// command. Empty: PowerShell on Windows, $SHELL elsewhere.
+    pub terminal_shell: String,
+    /// Lint Luau with Selene (its warnings in Problems).
+    pub selene: bool,
+    /// Format Luau with StyLua (on save and Format Document).
+    pub stylua: bool,
+    /// The loading screen while Umbra opens.
+    pub splash: bool,
+    pub terminal_font_size: f32,
+    /// Which one-time settings changes have run (see `load`). Files from before it existed
+    /// read as 0, not as the current version.
+    #[serde(default)]
+    pub settings_version: u32,
     /// Offer services and modules in completions, adding the `local X = ...` line for you.
     pub auto_import: bool,
     /// Height of the bottom panel (Problems / Output).
@@ -71,6 +88,10 @@ pub struct Settings {
     // Session
     pub last_folder: Option<PathBuf>,
     pub open_files: Vec<PathBuf>,
+    /// Starred packages in the Package Explorer: `wally:scope/name` or `pesde:scope/name`.
+    pub favorite_packages: Vec<String>,
+    /// The split each of `open_files` was in.
+    pub open_file_groups: Vec<usize>,
     pub active_file: Option<PathBuf>,
     pub recent_folders: Vec<PathBuf>,
 }
@@ -87,7 +108,13 @@ impl Default for Settings {
             line_numbers: true,
             indent_guides: true,
             luau_lsp: true,
-            new_solver: false,
+            new_solver: true,
+            settings_version: SETTINGS_VERSION,
+            terminal_shell: String::new(),
+            splash: true,
+            selene: false,
+            stylua: false,
+            terminal_font_size: 13.0,
             auto_import: true,
             bottom_height: 220.0,
             auto_save: false,
@@ -118,6 +145,8 @@ impl Default for Settings {
             restore_session: true,
             last_folder: None,
             open_files: Vec::new(),
+            open_file_groups: Vec::new(),
+            favorite_packages: Vec::new(),
             active_file: None,
             recent_folders: Vec::new(),
         }
@@ -140,7 +169,19 @@ fn file() -> PathBuf {
 
 impl Settings {
     pub fn load() -> Self {
-        fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        let Some(mut s) = fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str::<Self>(&t).ok()) else {
+            return Self::default();
+        };
+        if s.settings_version < 1 {
+            // Version 1: the new type solver became the default, since luau-lsp needs about
+            // half the memory with it. Files from before had `new_solver: false` saved.
+            s.new_solver = true;
+        }
+        if s.settings_version < SETTINGS_VERSION {
+            s.settings_version = SETTINGS_VERSION;
+            s.save();
+        }
+        s
     }
 
     pub fn save(&self) {

@@ -70,6 +70,18 @@ actions!(
         OpenThemeEditor,
         HideHints,
         Quit,
+        ToggleTerminal,
+        NewTerminal,
+        KillTerminal,
+        TerminalCopy,
+        TerminalPaste,
+        TerminalSelectAll,
+        TerminalClear,
+        SplitEditorRight,
+        MoveEditorToNewWindow,
+        FocusLeftGroup,
+        FocusRightGroup,
+        OpenPackageExplorer,
     ]
 );
 
@@ -83,7 +95,23 @@ pub struct OpenRecent {
 const MAC: bool = cfg!(target_os = "macos");
 
 pub fn bind_keys(cx: &mut App) {
+    // In the terminal, keys the shell uses (Ctrl+W deletes a word, Ctrl+B / Ctrl+N move,
+    // Ctrl+K kills the line…) go to the shell instead of Umbra, with "no action" bindings in the
+    // Terminal context. gpui ranks a binding without a context like one in the innermost context
+    // and lets the later one win, so single keys are cancelled after Umbra's bindings are added
+    // (at the end of this function). A two-key shortcut (Ctrl+K Ctrl+O) is only cancelled by a
+    // binding added before it, so those come first.
+    let chords_to_shell = ["ctrl-k ctrl-o", "ctrl-k v", "ctrl-k ctrl-t", "ctrl-k ctrl-s", "ctrl-k ctrl-left", "ctrl-k ctrl-right"];
+    if !MAC {
+        cx.bind_keys(chords_to_shell.map(|k| KeyBinding::new(k, gpui_kit::NoAction, Some("Terminal"))));
+    }
     cx.bind_keys([
+        KeyBinding::new("ctrl-`", ToggleTerminal, None),
+        KeyBinding::new(if MAC { "cmd-\\" } else { "ctrl-\\" }, SplitEditorRight, None),
+        KeyBinding::new(if MAC { "cmd-k cmd-left" } else { "ctrl-k ctrl-left" }, FocusLeftGroup, None),
+        KeyBinding::new(if MAC { "cmd-k cmd-right" } else { "ctrl-k ctrl-right" }, FocusRightGroup, None),
+        KeyBinding::new("ctrl-shift-`", NewTerminal, None),
+        KeyBinding::new("ctrl-~", NewTerminal, None),
         KeyBinding::new(if MAC { "cmd-k cmd-o" } else { "ctrl-k ctrl-o" }, OpenFolder, None),
         KeyBinding::new(if MAC { "cmd-o" } else { "ctrl-o" }, OpenFile, None),
         KeyBinding::new(if MAC { "cmd-n" } else { "ctrl-n" }, NewFile, None),
@@ -138,69 +166,15 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f5", RojoServe, None),
         KeyBinding::new(if MAC { "cmd-q" } else { "ctrl-q" }, Quit, None),
     ]);
+    // Terminal bindings, also after the others so they win in the terminal.
+    cx.bind_keys([
+        KeyBinding::new(if MAC { "cmd-c" } else { "ctrl-shift-c" }, TerminalCopy, Some("Terminal")),
+        KeyBinding::new(if MAC { "cmd-v" } else { "ctrl-shift-v" }, TerminalPaste, Some("Terminal")),
+        KeyBinding::new(if MAC { "cmd-a" } else { "ctrl-shift-a" }, TerminalSelectAll, Some("Terminal")),
+        KeyBinding::new(if MAC { "cmd-k" } else { "ctrl-shift-k" }, TerminalClear, Some("Terminal")),
+    ]);
+    let keys_to_shell = ["ctrl-n", "ctrl-o", "ctrl-w", "ctrl-b", "ctrl-g", "ctrl-q", "ctrl-k", "alt-z", "shift-alt-f"];
+    if !MAC {
+        cx.bind_keys(keys_to_shell.map(|k| KeyBinding::new(k, gpui_kit::NoAction, Some("Terminal"))));
+    }
 }
-
-/// The shortcut list shown by Help: Keyboard Shortcuts (Windows/Linux keys).
-pub const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
-    (
-        "General",
-        &[
-            ("Ctrl+Shift+P / F1", "Command Palette"),
-            ("Ctrl+P", "Go to File"),
-            ("Ctrl+K Ctrl+O", "Open Folder"),
-            ("Ctrl+N / Ctrl+O", "New File / Open File"),
-            ("Ctrl+S / Ctrl+Alt+S", "Save / Save All"),
-            ("Ctrl+W", "Close Editor"),
-            ("Ctrl+Shift+T", "Reopen Closed Editor"),
-            ("Ctrl+Tab / Ctrl+PageDown", "Next Editor"),
-            ("Ctrl+Shift+Tab / Ctrl+PageUp", "Previous Editor"),
-            ("Ctrl+K Ctrl+S", "Keyboard Shortcuts"),
-            ("Ctrl+Q", "Quit"),
-        ],
-    ),
-    (
-        "Editing",
-        &[
-            ("Ctrl+/", "Toggle Line Comment"),
-            ("Alt+Up / Alt+Down", "Move Line Up / Down"),
-            ("Shift+Alt+Down", "Copy Line Down"),
-            ("Ctrl+Alt+Up / Ctrl+Alt+Down", "Add Cursor Above / Below"),
-            ("Ctrl+D", "Add Selection to Next Match"),
-            ("Ctrl+Shift+L", "Select All Occurrences"),
-            ("Ctrl+F / Ctrl+H", "Find / Replace in File"),
-            ("Shift+Alt+F", "Format Document"),
-            ("Alt+Z", "Toggle Word Wrap"),
-            ("Ctrl+Z / Ctrl+Y", "Undo / Redo"),
-        ],
-    ),
-    (
-        "Code Navigation",
-        &[
-            ("Ctrl+G", "Go to Line"),
-            ("Ctrl+Shift+O", "Go to Symbol in File"),
-            ("F12 / Ctrl+Click", "Go to Definition"),
-            ("Shift+F12", "Find All References"),
-            ("F2", "Rename Symbol"),
-            ("Ctrl+.", "Code Actions"),
-            ("Ctrl+Shift+C", "Pick Color"),
-        ],
-    ),
-    (
-        "Views",
-        &[
-            ("Ctrl+B", "Toggle Sidebar"),
-            ("Ctrl+Shift+E", "Explorer"),
-            ("Ctrl+Shift+F", "Search"),
-            ("Ctrl+Shift+G", "Source Control"),
-            ("Ctrl+Shift+X", "Packages"),
-            ("Ctrl+Shift+R", "Rojo"),
-            ("Ctrl+,", "Settings"),
-            ("Ctrl+Shift+M", "Problems"),
-            ("Ctrl+J", "Toggle Panel"),
-            ("Ctrl+Shift+V / Ctrl+K V", "Markdown Preview"),
-            ("Ctrl+K Ctrl+T", "Color Theme"),
-            ("Ctrl+= / Ctrl+- / Ctrl+0", "Zoom In / Out / Reset"),
-        ],
-    ),
-    ("Rojo and Git", &[("F5", "Start / Stop Rojo"), ("Ctrl+Enter", "Commit (in the message box)")]),
-];

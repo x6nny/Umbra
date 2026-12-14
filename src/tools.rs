@@ -57,6 +57,8 @@ fn repo(tool: &str) -> Option<&'static str> {
         "wally" => "UpliftGames/wally",
         "pesde" => "pesde-pkg/pesde",
         "luau-lsp" => "JohnnyMorganz/luau-lsp",
+        "selene" => "Kampfkarren/selene",
+        "stylua" => "JohnnyMorganz/StyLua",
         _ => return None,
     })
 }
@@ -228,7 +230,11 @@ fn latest_asset(repo: &str) -> Result<(String, String, String)> {
     let assets = rel["assets"].as_array().cloned().unwrap_or_default();
     let matches = |a: &serde_json::Value, need_arch: bool| {
         let n = a["name"].as_str().unwrap_or("").to_ascii_lowercase();
-        n.ends_with(".zip") && plat.iter().any(|p| n.contains(p)) && (!need_arch || arch.iter().any(|p| n.contains(p)))
+        // selene-light leaves out Roblox support.
+        n.ends_with(".zip")
+            && !n.contains("light")
+            && plat.iter().any(|p| n.contains(p))
+            && (!need_arch || arch.iter().any(|p| n.contains(p)))
     };
     let asset = assets
         .iter()

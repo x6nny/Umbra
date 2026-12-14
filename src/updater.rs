@@ -119,7 +119,10 @@ pub fn check(repo: &str) -> Result<Option<Release>> {
 
 /// Whether this copy was installed by the Umbra installer (so it can update itself).
 pub fn installed() -> bool {
-    std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).is_some_and(|d| d.join("unins000.exe").exists())
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+        .is_some_and(|d| d.join(crate::setup::MARKER).exists() || d.join("unins000.exe").exists())
 }
 
 /// Downloads the release's installer to the temp folder and checks its sha256. Blocking.

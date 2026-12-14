@@ -7,11 +7,17 @@ mod bottom;
 mod colors;
 mod editing;
 mod git;
+mod groups;
 mod gutter;
+mod keybindings;
+mod linting;
 mod mcp_tools;
+mod package_explorer;
 mod package_page;
 mod rojo_extra;
 mod search;
+mod splash;
+mod terminal_panel;
 mod theme_editor;
 mod updates;
 mod wally;
@@ -89,6 +95,10 @@ struct Doc {
     _gutter_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
     _autosave: Option<Task<()>>,
+    /// The editor group (split) the tab is in.
+    group: usize,
+    /// Set when the tab was dragged out into a window of its own.
+    detached: Option<AnyWindowHandle>,
 }
 
 pub(crate) enum Page {
@@ -97,6 +107,7 @@ pub(crate) enum Page {
     Shortcuts,
     ThemeEditor,
     PackageAuthor,
+    PackageExplorer,
 }
 
 impl Page {
@@ -107,6 +118,7 @@ impl Page {
             (Page::Shortcuts, Page::Shortcuts) => true,
             (Page::ThemeEditor, Page::ThemeEditor) => true,
             (Page::PackageAuthor, Page::PackageAuthor) => true,
+            (Page::PackageExplorer, Page::PackageExplorer) => true,
             _ => false,
         }
     }
@@ -334,12 +346,12 @@ impl Render for DraggedTab {
 
 struct Command {
     label: &'static str,
-    keys: &'static str,
     action: Box<dyn Action>,
 }
 
 fn commands() -> Vec<Command> {
-    let c = |label, keys, action: Box<dyn Action>| Command { label, keys, action };
+    // The shortcut text is only a note here: the palette shows the current one from the keymap.
+    let c = |label, _keys: &'static str, action: Box<dyn Action>| Command { label, action };
     vec![
         c("File: Open Folder…", "Ctrl+K Ctrl+O", Box::new(OpenFolder)),
         c("File: Open File…", "Ctrl+O", Box::new(OpenFile)),
@@ -352,6 +364,15 @@ fn commands() -> Vec<Command> {
         c("View: Toggle Sidebar", "Ctrl+B", Box::new(ToggleSidebar)),
         c("View: Toggle Panel", "Ctrl+J", Box::new(TogglePanel)),
         c("View: Problems", "Ctrl+Shift+M", Box::new(ToggleProblems)),
+        c("View: Toggle Terminal", "Ctrl+`", Box::new(ToggleTerminal)),
+        c("Packages: Open Package Explorer", "", Box::new(OpenPackageExplorer)),
+        c("View: Split Editor Right", "Ctrl+\\", Box::new(SplitEditorRight)),
+        c("View: Move Editor into New Window", "", Box::new(MoveEditorToNewWindow)),
+        c("View: Focus Left Split", "Ctrl+K Ctrl+Left", Box::new(FocusLeftGroup)),
+        c("View: Focus Right Split", "Ctrl+K Ctrl+Right", Box::new(FocusRightGroup)),
+        c("Terminal: Create New Terminal", "Ctrl+Shift+`", Box::new(NewTerminal)),
+        c("Terminal: Kill the Active Terminal", "", Box::new(KillTerminal)),
+        c("Terminal: Clear", "Ctrl+Shift+K", Box::new(TerminalClear)),
         c("Search: Find in Files", "Ctrl+Shift+F", Box::new(ShowSearch)),
         c("View: Source Control", "Ctrl+Shift+G", Box::new(ShowGit)),
         c("View: Packages (Wally)", "Ctrl+Shift+X", Box::new(ShowPackages)),
@@ -468,7 +489,22 @@ pub struct Workspace {
     search: search::SearchState,
     git: git::GitState,
     wally: wally::WallyState,
+    explorer: package_explorer::ExplorerState,
+    splash: Option<splash::Splash>,
+    lint: linting::LintState,
+    keys: keybindings::KeysState,
+    /// The editor groups (side-by-side splits): the id of the tab each one shows.
+    groups: Vec<Option<usize>>,
+    active_group: usize,
+    /// The window this workspace is in (tabs dragged out get windows of their own).
+    main_window: AnyWindowHandle,
+    /// The tab being dragged, to notice when it is dropped outside the window.
+    tab_drag: Rc<std::cell::Cell<Option<usize>>>,
     bottom: Option<bottom::BottomTab>,
+    /// The tab Ctrl+J opens.
+    last_bottom: bottom::BottomTab,
+    terminals: Vec<terminal_panel::TerminalTab>,
+    active_terminal: usize,
     output_log: bottom::OutputLog,
     output_scroll: UniformListScrollHandle,
     output_seen: usize,
@@ -559,7 +595,18 @@ impl Workspace {
             search: search::SearchState::new(window, cx),
             git: git::GitState::new(window, cx),
             wally: wally::WallyState::new(window, cx),
+            explorer: package_explorer::ExplorerState::new(window, cx),
+            splash: None,
+            lint: Default::default(),
+            keys: keybindings::KeysState::new(window, cx),
+            groups: vec![None],
+            active_group: 0,
+            main_window: window.window_handle(),
+            tab_drag: Rc::default(),
             bottom: None,
+            last_bottom: bottom::BottomTab::Problems,
+            terminals: Vec::new(),
+            active_terminal: 0,
             output_log: bottom::OutputLog::Lsp,
             output_scroll: UniformListScrollHandle::new(),
             output_seen: 0,
@@ -616,17 +663,54 @@ impl Workspace {
             if let Some(folder) = ws.settings.last_folder.clone().filter(|f| f.is_dir()) {
                 ws.open_folder(folder, window, cx);
                 let files = ws.settings.open_files.clone();
+                let groups = ws.settings.open_file_groups.clone();
                 let active = ws.settings.active_file.clone();
-                for f in files.iter().filter(|f| f.is_file()) {
+                for (i, f) in files.iter().enumerate() {
+                    if !f.is_file() {
+                        continue;
+                    }
+                    // Reopen each file in its split (at most 4).
+                    let g = groups.get(i).copied().unwrap_or(0).min(3).min(ws.groups.len());
+                    if g == ws.groups.len() {
+                        ws.groups.push(None);
+                    }
+                    ws.active_group = g;
                     ws.open_path(f.clone(), false, window, cx);
                 }
+                ws.drop_empty_groups();
+                ws.active_group = 0;
                 if let Some(a) = active {
                     if let Some(ix) = ws.docs.iter().position(|d| d.path.as_ref() == Some(&a)) {
-                        ws.active = Some(ix);
+                        ws.activate(ix, false, window, cx);
                     }
                 }
                 ws.save_settings();
             }
+        }
+        ws.start_splash(cx);
+        // StyLua ready before the first save.
+        if ws.settings.stylua {
+            ws.prefetch_stylua(cx);
+        }
+        // Umbra crashed last time: say so, and offer the report.
+        if let Some((file, reason)) = crate::crash::take_unseen() {
+            let reason: String =
+                if reason.chars().count() > 120 { format!("{}…", reason.chars().take(119).collect::<String>()) } else { reason };
+            // After the window is set up (notifications need it).
+            window.defer(cx, move |window, cx| {
+                window.push_notification(
+                    Notification::warning(format!("Umbra closed unexpectedly last time: {reason}")).title("Umbra crashed").action(
+                        move |_, _, _| {
+                            let file = file.clone();
+                            Button::new("crash-open")
+                                .small()
+                                .label("Open Crash Report")
+                                .on_click(move |_, _, cx| cx.open_with_system(&file))
+                        },
+                    ),
+                    cx,
+                );
+            });
         }
         let focus = ws.focus.clone();
         window.defer(cx, move |window, cx| focus.focus(window, cx));
@@ -640,6 +724,8 @@ impl Workspace {
 
     fn save_settings(&mut self) {
         self.settings.open_files = self.docs.iter().filter_map(|d| d.path.clone()).collect();
+        self.settings.open_file_groups =
+            self.docs.iter().filter(|d| d.path.is_some()).map(|d| if d.detached.is_some() { 0 } else { d.group }).collect();
         self.settings.active_file = self.active.and_then(|i| self.docs.get(i)).and_then(|d| d.path.clone());
         self.settings.save();
     }
@@ -660,6 +746,7 @@ impl Workspace {
     pub fn apply_theme(&self, cx: &mut App) {
         let name = self.settings.theme.clone();
         let t = crate::themes::get(&name).unwrap_or_else(|| crate::themes::presets()[0].clone());
+        crate::terminal::set_palette(&t);
         let mut v = crate::themes::to_gpui(&t);
         let glass = self.glass_active();
         if glass {
@@ -909,17 +996,8 @@ impl Workspace {
 
     fn add_doc(&mut self, path: Option<PathBuf>, text: String, window: &mut Window, cx: &mut Context<Self>) -> usize {
         let lang = language_for(path.as_deref());
-        let s = &self.settings;
         let saved_hash = hash_text(&text);
-        let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language(lang)
-                .line_number(s.line_numbers)
-                .indent_guides(s.indent_guides)
-                .tab_size(TabSize { tab_size: s.tab_size, hard_tabs: false })
-                .soft_wrap(s.word_wrap || lang == "markdown")
-                .default_value(text)
-        });
+        let editor = self.make_editor(lang, text, window, cx);
         let id = self.next_doc_id;
         self.next_doc_id += 1;
         let untitled = if path.is_none() {
@@ -928,14 +1006,7 @@ impl Workspace {
         } else {
             0
         };
-        let subs = vec![
-            cx.subscribe_in(&editor, window, move |this: &mut Self, _, ev: &InputEvent, _window, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    this.on_doc_changed(id, _window, cx);
-                }
-            }),
-            cx.observe(&editor, |_, _, cx| cx.notify()),
-        ];
+        let subs = self.editor_subs(id, &editor, window, cx);
         self.docs.push(Doc {
             id,
             path,
@@ -957,6 +1028,8 @@ impl Workspace {
             _gutter_task: None,
             _subs: subs,
             _autosave: None,
+            group: self.active_group,
+            detached: None,
         });
         let ix = self.docs.len() - 1;
         if lang == "markdown" {
@@ -972,7 +1045,33 @@ impl Workspace {
         }
         self.attach_lsp(ix, cx);
         self.load_git_base(id, cx);
+        self.schedule_lint(ix, Duration::ZERO, cx);
         ix
+    }
+
+    fn make_editor(&self, lang: &'static str, text: String, window: &mut Window, cx: &mut Context<Self>) -> Entity<EditorState> {
+        let s = &self.settings;
+        cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(lang)
+                .line_number(s.line_numbers)
+                .indent_guides(s.indent_guides)
+                .tab_size(TabSize { tab_size: s.tab_size, hard_tabs: false })
+                .soft_wrap(s.word_wrap || lang == "markdown")
+                .default_value(text)
+        })
+    }
+
+    fn editor_subs(&self, id: usize, editor: &Entity<EditorState>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
+        vec![
+            cx.subscribe_in(editor, window, move |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => this.on_doc_changed(id, window, cx),
+                // Clicking into an editor in another split (or window) makes it the current tab.
+                InputEvent::Focus => this.doc_focused(id, cx),
+                _ => {}
+            }),
+            cx.observe(editor, |_, _, cx| cx.notify()),
+        ]
     }
 
     /// Opens (or reuses) a tab showing a page.
@@ -1007,6 +1106,8 @@ impl Workspace {
             _gutter_task: None,
             _subs: Vec::new(),
             _autosave: None,
+            group: self.active_group,
+            detached: None,
         });
         let ix = self.docs.len() - 1;
         self.activate(ix, false, window, cx);
@@ -1056,6 +1157,7 @@ impl Workspace {
             self.builtin_diagnostics(ix, cx);
         }
         self.schedule_gutter(id, cx);
+        self.schedule_lint(ix, Duration::from_millis(700), cx);
         let d = &mut self.docs[ix];
         if dirty && self.settings.auto_save && d.path.is_some() {
             d._autosave = Some(cx.spawn_in(window, async move |this, cx| {
@@ -1077,6 +1179,13 @@ impl Workspace {
             return;
         }
         self.active = Some(ix);
+        let id = self.docs[ix].id;
+        let detached = self.docs[ix].detached;
+        if detached.is_none() {
+            let g = self.docs[ix].group.min(self.groups.len() - 1);
+            self.active_group = g;
+            self.groups[g] = Some(id);
+        }
         if let Some(p) = self.docs[ix].path.clone() {
             let id: SharedString = p.to_string_lossy().to_string().into();
             // Reveal the file in the Explorer.
@@ -1102,7 +1211,25 @@ impl Workspace {
         }
         if focus {
             let ed = self.docs[ix].editor.clone();
-            ed.update(cx, |e, cx| e.focus(window, cx));
+            match detached {
+                // A tab in its own window: bring that window forward.
+                Some(w) => cx.defer(move |cx| {
+                    let _ = w.update(cx, |_, window, cx| {
+                        window.activate_window();
+                        ed.update(cx, |e, cx| e.focus(window, cx));
+                    });
+                }),
+                None if window.window_handle() == self.main_window => ed.update(cx, |e, cx| e.focus(window, cx)),
+                None => {
+                    let main = self.main_window;
+                    cx.defer(move |cx| {
+                        let _ = main.update(cx, |_, window, cx| {
+                            window.activate_window();
+                            ed.update(cx, |e, cx| e.focus(window, cx));
+                        });
+                    });
+                }
+            }
         }
         self.save_settings();
         cx.notify();
@@ -1128,14 +1255,29 @@ impl Workspace {
             return;
         }
         if self.docs.get(ix).is_some_and(|d| d.path.is_some()) {
-            if self.settings.format_on_save {
-                if let Some(text) = self.formatted(ix, cx) {
-                    let ed = self.docs[ix].editor.clone();
-                    Self::replace_all_text(&ed, text, window, cx);
+            match self.stylua_format(ix, window, cx) {
+                // StyLua is on for this file.
+                Some(text) => {
+                    if let Some(text) = text {
+                        let ed = self.docs[ix].editor.clone();
+                        Self::replace_all_text(&ed, text, window, cx);
+                    }
                 }
+                None if self.settings.format_on_save => {
+                    if let Some(text) = self.formatted(ix, cx) {
+                        let ed = self.docs[ix].editor.clone();
+                        Self::replace_all_text(&ed, text, window, cx);
+                    }
+                }
+                None => {}
             }
             if let Err(e) = self.write_doc(ix, cx) {
                 window.push_notification(Notification::error(e), cx);
+            } else if self.docs[ix].path.as_deref() == Some(crate::keymap::file().as_path()) {
+                // keybindings.json edited by hand: use it now.
+                self.keys.overrides = crate::keymap::load();
+                crate::keymap::apply(cx);
+                window.push_notification(Notification::success("Keyboard shortcuts updated."), cx);
             }
             return;
         }
@@ -1209,15 +1351,14 @@ impl Workspace {
         if self.sig_help.as_ref().is_some_and(|h| h.doc_id == d.id) {
             self.sig_help = None;
         }
-        self.active = if self.docs.is_empty() {
-            None
+        if let Some(w) = d.detached.filter(|w| *w != self.main_window) {
+            cx.defer(move |cx| {
+                let _ = w.update(cx, |_, window, _| window.remove_window());
+            });
         } else {
-            match self.active {
-                Some(a) if a > ix => Some(a - 1),
-                Some(a) if a == ix => Some(ix.min(self.docs.len() - 1)),
-                other => other,
-            }
-        };
+            self.after_tab_left(d.id, d.group, ix);
+        }
+        self.active = self.groups[self.active_group].and_then(|id| self.docs.iter().position(|d| d.id == id));
         if let Some(a) = self.active {
             self.activate(a, true, window, cx);
         } else {
@@ -1234,11 +1375,14 @@ impl Workspace {
         if from == to {
             return;
         }
-        let active_id = self.active.and_then(|i| self.docs.get(i)).map(|d| d.id);
+        let target_group = self.docs[to].group;
         let d = self.docs.remove(from);
         self.docs.insert(to, d);
-        self.active = active_id.and_then(|id| self.docs.iter().position(|d| d.id == id));
-        let _ = window;
+        if self.docs[to].group != target_group {
+            self.move_to_group(from_id, target_group, window, cx);
+            return;
+        }
+        self.active = self.groups[self.active_group].and_then(|id| self.docs.iter().position(|d| d.id == id));
         self.save_settings();
         cx.notify();
     }
@@ -1253,44 +1397,8 @@ impl Workspace {
     }
 
     fn on_show_shortcuts(&mut self, _: &ShowShortcuts, window: &mut Window, cx: &mut Context<Self>) {
+        self.keys_watch_filter(window, cx);
         self.open_page("Keyboard Shortcuts".into(), Page::Shortcuts, window, cx);
-    }
-
-    fn render_shortcuts_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let mut rows = v_flex().gap_0p5();
-        for (section, items) in crate::actions::SHORTCUTS {
-            rows = rows.child(div().pt_4().pb_1().text_sm().font_weight(FontWeight::SEMIBOLD).child(*section));
-            for (keys, label) in *items {
-                rows = rows.child(
-                    h_flex().py_1().border_b_1().border_color(theme.border).text_sm().child(div().flex_1().child(*label)).child(
-                        div()
-                            .font_family(theme.mono_font_family.clone())
-                            .text_xs()
-                            .px_2()
-                            .py_0p5()
-                            .rounded(theme.radius)
-                            .bg(theme.secondary)
-                            .child(*keys),
-                    ),
-                );
-            }
-        }
-        div()
-            .id("shortcuts-page")
-            .size_full()
-            .overflow_y_scroll()
-            .bg(theme.background)
-            .child(
-                div()
-                    .max_w(px(760.))
-                    .mx_auto()
-                    .px_8()
-                    .py_6()
-                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("Keyboard Shortcuts"))
-                    .child(rows),
-            )
-            .into_any_element()
     }
 
     /// The TypeScript server, for .ts/.tsx/.js docs in a roblox-ts project.
@@ -1594,6 +1702,9 @@ impl Workspace {
     }
 
     fn apply_diagnostics(&mut self, ix: usize, items: Vec<lsp_types::Diagnostic>, cx: &mut Context<Self>) {
+        // Selene's warnings join them.
+        let mut items = items;
+        items.extend(self.lint_diags_for(self.docs[ix].path.as_ref()));
         let d = &mut self.docs[ix];
         d.errors = items.iter().filter(|i| i.severity == Some(lsp_types::DiagnosticSeverity::ERROR)).count();
         d.warnings = items.iter().filter(|i| i.severity == Some(lsp_types::DiagnosticSeverity::WARNING)).count();
@@ -1930,7 +2041,9 @@ impl Workspace {
             PaletteMode::Commands => {
                 for (i, c) in commands().iter().enumerate() {
                     if let Some(s) = fuzzy(&q, c.label) {
-                        scored.push((s, c.label.into(), c.keys.into(), i));
+                        // The shortcut it has now (it may have been changed).
+                        let keys = Self::live_keys(&*c.action, cx);
+                        scored.push((s, c.label.into(), if keys.is_empty() { SharedString::default() } else { keys.into() }, i));
                     }
                 }
             }
@@ -2207,17 +2320,21 @@ impl Workspace {
     }
 
     fn on_next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(a) = self.active {
-            let n = self.docs.len();
-            self.activate((a + 1) % n, true, window, cx);
-        }
+        self.cycle_tab(1, window, cx);
     }
 
     fn on_prev_tab(&mut self, _: &PrevTab, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(a) = self.active {
-            let n = self.docs.len();
-            self.activate((a + n - 1) % n, true, window, cx);
-        }
+        self.cycle_tab(-1, window, cx);
+    }
+
+    /// The next / previous tab in the current split.
+    fn cycle_tab(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let tabs = self.group_tabs(self.active_group);
+        let Some(a) = self.active else { return };
+        let Some(pos) = tabs.iter().position(|&i| i == a) else { return };
+        let n = tabs.len() as isize;
+        let next = tabs[((pos as isize + step).rem_euclid(n)) as usize];
+        self.activate(next, true, window, cx);
     }
 
     fn on_quick_open(&mut self, _: &QuickOpen, window: &mut Window, cx: &mut Context<Self>) {
@@ -2273,7 +2390,10 @@ impl Workspace {
     fn on_panel_shown(&mut self, cx: &mut Context<Self>) {
         match self.panel {
             Panel::Git => self.git_refresh(cx),
-            Panel::Packages => self.wally_read_deps(),
+            Panel::Packages => {
+                self.wally_read_deps();
+                self.load_package_index(cx);
+            }
             _ => {}
         }
     }
@@ -2319,8 +2439,16 @@ impl Workspace {
     fn on_toggle_problems(&mut self, _: &ToggleProblems, _: &mut Window, cx: &mut Context<Self>) {
         self.toggle_bottom(bottom::BottomTab::Problems, cx);
     }
-    fn on_toggle_panel(&mut self, _: &TogglePanel, _: &mut Window, cx: &mut Context<Self>) {
-        self.bottom = if self.bottom.is_some() { None } else { Some(bottom::BottomTab::Problems) };
+    fn on_toggle_panel(&mut self, _: &TogglePanel, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bottom.is_some() {
+            self.bottom = None;
+            window.focus(&self.focus, cx);
+        } else if self.last_bottom == bottom::BottomTab::Terminal {
+            self.show_terminal(window, cx);
+            return;
+        } else {
+            self.bottom = Some(self.last_bottom);
+        }
         cx.notify();
     }
 
@@ -2478,6 +2606,7 @@ impl Workspace {
         let dirty: Vec<String> = self.docs.iter().filter(|d| d.dirty).map(|d| d.title()).collect();
         if dirty.is_empty() || self.closing {
             self.shutdown();
+            self.close_detached_windows(cx);
             return true;
         }
         let this = cx.entity().downgrade();
@@ -2488,6 +2617,7 @@ impl Workspace {
             let finish = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                 this.closing = true;
                 this.shutdown();
+                this.close_detached_windows(cx);
                 if quit {
                     cx.quit();
                 } else {
@@ -2592,6 +2722,11 @@ impl Workspace {
                             .menu("Rojo", Box::new(ShowRojo))
                             .menu("Settings", Box::new(ShowSettings))
                             .menu("Toggle Sidebar", Box::new(ToggleSidebar))
+                            .separator()
+                            .menu("Terminal", Box::new(ToggleTerminal))
+                            .menu("New Terminal", Box::new(NewTerminal))
+                            .menu("Problems", Box::new(ToggleProblems))
+                            .menu("Package Explorer", Box::new(OpenPackageExplorer))
                             .separator()
                             .menu("Markdown Preview", Box::new(ToggleMarkdownPreview))
                             .separator()
@@ -3174,6 +3309,37 @@ impl Workspace {
         ))
     }
 
+    fn terminal_shell_setting(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let v = cx.entity().downgrade();
+        let current = self.settings.terminal_shell.clone();
+        let shells = crate::terminal::shells();
+        let shown = if current.trim().is_empty() {
+            format!("Default ({})", shells.first().map(|s| s.label.as_str()).unwrap_or("sh"))
+        } else {
+            current.clone()
+        };
+        h_flex().justify_between().text_sm().child("Shell").child(Button::new("s-shell").outline().xsmall().label(shown).dropdown_menu(
+            move |menu: PopupMenu, _, _| {
+                let mut m = menu;
+                let mut choices = vec![String::new()];
+                choices.extend(shells.iter().map(|s| s.label.clone()));
+                for choice in choices {
+                    let label = if choice.is_empty() { "Default".to_string() } else { choice.clone() };
+                    let v = v.clone();
+                    m = m.item(PopupMenuItem::new(label).checked(choice == current).on_click(move |_, _, cx| {
+                        let choice = choice.clone();
+                        let _ = v.update(cx, |this, cx| {
+                            this.settings.terminal_shell = choice;
+                            this.settings.save();
+                            cx.notify();
+                        });
+                    }));
+                }
+                m
+            },
+        ))
+    }
+
     fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let themes = Self::theme_names(cx);
@@ -3252,6 +3418,7 @@ impl Workspace {
                     )))
                     .child(self.setting_switch("s-lig", "Font ligatures", self.settings.font_ligatures, cx, |this, v, _, _| this.settings.font_ligatures = v))
                     .child(self.setting_switch("s-crumbs", "Breadcrumbs", self.settings.breadcrumbs, cx, |this, v, _, _| this.settings.breadcrumbs = v))
+                    .child(self.setting_switch("s-splash", "Loading screen when Umbra starts", self.settings.splash, cx, |this, v, _, _| this.settings.splash = v))
                     // ----- Editor
                     .child(section("Editor"))
                     .child(self.setting_stepper("tab", "Tab size", format!("{}", self.settings.tab_size), cx, |this, d, cx| {
@@ -3298,6 +3465,38 @@ impl Workspace {
                         cx,
                         |this, v, _, _| this.settings.restore_session = v,
                     ))
+                    // ----- Linting & formatting
+                    .child(section("Linting & Formatting"))
+                    .child(self.setting_switch("s-selene", "Lint with Selene", self.settings.selene, cx, |this, v, _, cx| {
+                        this.settings.selene = v;
+                        if v {
+                            this.lint_all_open(cx);
+                        } else {
+                            this.clear_lints(cx);
+                        }
+                    }))
+                    .child(hint("Selene's warnings (unused variables, shadowing, deprecated APIs…) in the editor and Problems as you type. Uses the project's selene.toml, or Roblox's standard library."))
+                    .child(self.setting_switch("s-stylua", "Format with StyLua", self.settings.stylua, cx, |this, v, _, cx| {
+                        this.settings.stylua = v;
+                        if v {
+                            this.prefetch_stylua(cx);
+                        }
+                    }))
+                    .child(hint("Formats Luau with StyLua when you save and with Format Document, using the project's stylua.toml."))
+                    .when(!self.lint.installing.is_empty(), |el| {
+                        el.child(hint(&format!("Getting {}…", self.lint.installing.join(" and "))))
+                    })
+                    .when_some(self.lint.error.clone(), |el, e| el.child(div().text_xs().text_color(cx.theme().red).child(e)))
+                    // ----- Terminal
+                    .child(section("Terminal"))
+                    .child(self.terminal_shell_setting(cx))
+                    .child(self.setting_stepper(
+                        "tfs",
+                        "Terminal font size",
+                        format!("{}", self.settings.terminal_font_size as i32),
+                        cx,
+                        |this, d, cx| this.set_terminal_font_size(this.settings.terminal_font_size + d, cx),
+                    ))
                     // ----- Git
                     .child(section("Git"))
                     .child(self.setting_switch("s-gutter", "Change markers next to line numbers", self.settings.git_gutter, cx, |this, v, _, cx| {
@@ -3323,6 +3522,7 @@ impl Workspace {
                             this.start_lsp(window, cx)
                         }
                     }))
+                    .child(hint("The new solver keeps luau-lsp at about 60 MB; the old one needs about 110 MB."))
                     .child(self.setting_switch(
                         "s-imports",
                         "Auto import services and modules",
@@ -3445,17 +3645,20 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_tabs(&self, g: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
-        let tabs: Vec<Tab> = self
-            .docs
+        let in_group = self.group_tabs(g);
+        let selected = self.groups[g].and_then(|id| in_group.iter().position(|&i| self.docs[i].id == id)).unwrap_or(0);
+        let tab_drag = self.tab_drag.clone();
+        let tabs: Vec<Tab> = in_group
             .iter()
-            .enumerate()
+            .map(|&ix| (ix, &self.docs[ix]))
             .map(|(ix, d)| {
                 let id = d.id;
                 let dirty = d.dirty;
                 let icon = match &d.page {
                     Some(Page::Package(_)) => Lucide::Package,
+                    Some(Page::PackageExplorer) => Lucide::PackageSearch,
                     Some(Page::Diff(_)) => Lucide::FileDiff,
                     Some(Page::Shortcuts) => Lucide::Keyboard,
                     Some(Page::ThemeEditor) => Lucide::Paintbrush,
@@ -3475,7 +3678,13 @@ impl Workspace {
                             }
                         });
                     })
-                    .on_drag(DraggedTab { id, title }, |d, _, _, cx| cx.new(|_| d.clone()))
+                    .on_drag(DraggedTab { id, title }, {
+                        let tab_drag = tab_drag.clone();
+                        move |d, _, _, cx| {
+                            tab_drag.set(Some(d.id));
+                            cx.new(|_| d.clone())
+                        }
+                    })
                     .drag_over::<DraggedTab>(|s, _, _, cx| s.bg(cx.theme().list_active))
                     .on_drop(move |d: &DraggedTab, window, cx| {
                         let from_id = d.id;
@@ -3504,22 +3713,41 @@ impl Workspace {
             .collect();
         let v = view.clone();
         let v2 = view.clone();
-        TabBar::new("doc-tabs")
+        let ids: Vec<usize> = in_group.iter().map(|&i| self.docs[i].id).collect();
+        let ids2 = ids.clone();
+        let groups = self.groups.len();
+        TabBar::new(("doc-tabs", g))
             .children(tabs)
-            .selected_index(self.active.unwrap_or(0))
+            .selected_index(selected)
             .on_click(move |ix, window, cx| {
-                let ix = *ix;
-                let _ = v.update(cx, |this, cx| this.activate(ix, true, window, cx));
+                let Some(&id) = ids.get(*ix) else { return };
+                let _ = v.update(cx, |this, cx| {
+                    if let Some(i) = this.docs.iter().position(|d| d.id == id) {
+                        this.activate(i, true, window, cx);
+                    }
+                });
             })
-            .context_menu(move |ix, menu, _, _| {
+            .context_menu(move |pos, menu, _, _| {
+                let Some(&doc_id) = ids2.get(pos) else { return menu };
                 let (a, b, c) = (v2.clone(), v2.clone(), v2.clone());
+                let (sv, wv) = (v2.clone(), v2.clone());
+                let ix_of = move |this: &Workspace| this.docs.iter().position(|d| d.id == doc_id);
                 menu.item(PopupMenuItem::new("Close").on_click(move |_, window, cx| {
-                    let _ = a.update(cx, |this, cx| this.close_doc(ix, false, window, cx));
+                    let _ = a.update(cx, |this, cx| {
+                        if let Some(ix) = ix_of(this) {
+                            this.close_doc(ix, false, window, cx)
+                        }
+                    });
                 }))
                 .item(PopupMenuItem::new("Close Others").on_click(move |_, window, cx| {
                     let _ = b.update(cx, |this, cx| {
-                        let keep = this.docs.get(ix).map(|d| d.id);
-                        let ids: Vec<usize> = this.docs.iter().filter(|d| Some(d.id) != keep && !d.dirty).map(|d| d.id).collect();
+                        let keep = Some(doc_id);
+                        let ids: Vec<usize> = this
+                            .docs
+                            .iter()
+                            .filter(|d| Some(d.id) != keep && !d.dirty && d.group == g && d.detached.is_none())
+                            .map(|d| d.id)
+                            .collect();
                         for id in ids {
                             if let Some(i) = this.docs.iter().position(|d| d.id == id) {
                                 this.close_doc(i, true, window, cx);
@@ -3527,9 +3755,17 @@ impl Workspace {
                         }
                     });
                 }))
+                .separator()
+                .item(PopupMenuItem::new("Split Right").disabled(groups >= groups::MAX_GROUPS).on_click(move |_, window, cx| {
+                    let _ = sv.update(cx, |this, cx| this.split_right(doc_id, g, window, cx));
+                }))
+                .item(PopupMenuItem::new("Move to New Window").on_click(move |_, window, cx| {
+                    let _ = wv.update(cx, |this, cx| this.detach_tab(doc_id, None, window, cx));
+                }))
+                .separator()
                 .item(PopupMenuItem::new("Reveal in Explorer").on_click(move |_, _, cx| {
                     let _ = c.update(cx, |this, cx| {
-                        if let Some(p) = this.docs.get(ix).and_then(|d| d.path.clone()) {
+                        if let Some(p) = ix_of(this).and_then(|ix| this.docs[ix].path.clone()) {
                             cx.reveal_path(&p);
                         }
                     });
@@ -3537,13 +3773,21 @@ impl Workspace {
             })
     }
 
-    fn render_editor_area(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let Some(d) = self.active.and_then(|i| self.docs.get(i)) else {
+    fn render_editor_area(&self, g: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(ix) = self.groups.get(g).copied().flatten().and_then(|id| self.docs.iter().position(|d| d.id == id)) else {
             return self.render_welcome(cx);
         };
+        self.render_doc(ix, window, cx)
+    }
+
+    /// One tab's content: the editor (with breadcrumbs, Markdown preview) or its page.
+    fn render_doc(&self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let d = &self.docs[ix];
+        let is_active = self.active == Some(ix);
         match &d.page {
             Some(Page::Package(id)) => return self.render_package_page(id, cx),
+            Some(Page::PackageExplorer) => return self.render_package_explorer(cx),
             Some(Page::Diff(p)) => return self.render_diff_page(p, cx),
             Some(Page::Shortcuts) => return self.render_shortcuts_page(cx),
             Some(Page::ThemeEditor) => return self.render_theme_editor(cx),
@@ -3559,7 +3803,6 @@ impl Workspace {
             .text_size(theme.mono_font_size)
             .into_any_element();
         if !d.is_markdown() || d.md == MdMode::Edit {
-            let ix = self.active.unwrap_or(0);
             return v_flex()
                 .size_full()
                 .children(if self.settings.breadcrumbs { self.render_breadcrumbs(ix, cx) } else { None })
@@ -3569,7 +3812,7 @@ impl Workspace {
                         .flex_1()
                         .min_h_0()
                         .child(editor)
-                        .children(self.render_signature_help(cx))
+                        .children(if is_active { self.render_signature_help(cx) } else { None })
                         .children(self.render_color_edit(d.id, cx)),
                 )
                 .into_any_element();
@@ -4025,11 +4268,7 @@ impl Render for Workspace {
         } else {
             None
         };
-        let editors = v_flex()
-            .size_full()
-            .bg(base_bg)
-            .when(!self.docs.is_empty(), |el| el.child(self.render_tabs(cx)))
-            .child(div().flex_1().min_h_0().child(self.render_editor_area(window, cx)));
+        let editors = self.render_groups(base_bg, window, cx);
         let main = match self.bottom {
             Some(tab) => {
                 // Follow new output lines.
@@ -4074,6 +4313,7 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .size_full()
             .relative()
+            .child(self.drag_out_watcher(cx))
             .bg(base_bg)
             .children(self.render_wallpaper(cx))
             .text_color(theme.foreground)
@@ -4084,6 +4324,15 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_show_packages))
             .on_action(cx.listener(Self::on_toggle_problems))
             .on_action(cx.listener(Self::on_toggle_panel))
+            .on_action(cx.listener(Self::on_toggle_terminal))
+            .on_action(cx.listener(Self::on_split_right))
+            .on_action(cx.listener(Self::on_open_package_explorer))
+            .on_action(cx.listener(Self::on_move_to_new_window))
+            .on_action(cx.listener(|this, _: &FocusLeftGroup, window, cx| this.on_focus_group(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &FocusRightGroup, window, cx| this.on_focus_group(1, window, cx)))
+            .on_action(cx.listener(Self::on_new_terminal))
+            .on_action(cx.listener(Self::on_kill_terminal))
+            .on_action(cx.listener(Self::on_terminal_clear))
             .on_action(cx.listener(Self::on_rojo_init))
             .on_action(cx.listener(Self::on_toggle_comment))
             .on_action(cx.listener(Self::on_move_line_up))
@@ -4159,5 +4408,6 @@ impl Render for Workspace {
             .child(h_flex().flex_1().min_h_0().child(self.render_activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(body)))
             .child(self.render_status_bar(cx))
             .children(self.render_palette(cx))
+            .children(self.render_splash(cx))
     }
 }

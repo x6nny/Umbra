@@ -384,6 +384,55 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A newer version for a dependency of this project: (new spec, breaking).
+    fn dep_update(&self, d: &WallyDep) -> Option<(String, bool)> {
+        crate::package_index::update_for(&d.spec, &self.latest_version(&d.id)?)
+    }
+
+    /// Updates dependencies to their newest versions in wally.toml / pesde.toml.
+    fn update_deps(&mut self, deps: Vec<(WallyDep, String)>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.root.clone() else { return };
+        let (mut done, mut failed, mut files, mut tools) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (d, spec) in deps {
+            let res = match d.id.strip_prefix("pesde:") {
+                Some(id) => {
+                    // The section reads "dependencies · roblox" (section · target).
+                    let (sec, target) = d.section.split_once(" · ").unwrap_or((d.section.as_str(), "roblox"));
+                    files.push(root.join("pesde.toml"));
+                    tools.push("pesde Install");
+                    pesde::add(&root, id, &spec, target, sec.starts_with("dev")).map(|_| ())
+                }
+                None => {
+                    let (realm, dev) = match d.section.as_str() {
+                        "server-dependencies" => ("server", false),
+                        "dev-dependencies" => ("shared", true),
+                        _ => ("shared", false),
+                    };
+                    files.push(root.join("wally.toml"));
+                    tools.push("Wally Install");
+                    project::wally_add(&root, &d.id, &spec, Some(realm), dev).map(|_| ())
+                }
+            };
+            let name = d.id.trim_start_matches("pesde:").to_string();
+            match res {
+                Ok(()) => done.push(format!("{name}@{}", spec.trim_start_matches(['^', '~', '=']))),
+                Err(e) => failed.push(format!("{name}: {e}")),
+            }
+        }
+        files.dedup();
+        tools.dedup();
+        self.wally_read_deps();
+        self.reload_changed(&files, window, cx);
+        if !done.is_empty() {
+            let msg = if done.len() == 1 { format!("Updated {}.", done[0]) } else { format!("Updated {} packages.", done.len()) };
+            window.push_notification(Notification::success(format!("{msg} Run {} to download.", tools.join(" and "))), cx);
+        }
+        if !failed.is_empty() {
+            window.push_notification(Notification::error(format!("Couldn't update {}", failed.join("; "))), cx);
+        }
+        cx.notify();
+    }
+
     fn package_row(&self, key: (&'static str, usize), id: &str, detail: String, sub: String, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let id_s = id.to_string();
@@ -441,8 +490,43 @@ impl Workspace {
             }
         } else {
             if self.root.is_some() {
-                list = list.child(Self::panel_header("In This Project", cx));
                 let mine: Vec<&WallyDep> = w.deps.iter().filter(|d| d.id.starts_with("pesde:") == use_pesde).collect();
+                let outdated: Vec<(WallyDep, String)> =
+                    mine.iter().filter_map(|d| self.dep_update(d).map(|(spec, _)| ((*d).clone(), spec))).collect();
+                let busy = self.package_index_busy();
+                let ready = self.package_index_ready();
+                list = list.child(
+                    Self::panel_header("In This Project", cx).child(
+                        h_flex()
+                            .gap_0p5()
+                            .when(!outdated.is_empty(), |el| {
+                                let n = outdated.len();
+                                el.child(
+                                    Button::new("wl-upd-all")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(Lucide::ArrowUp)
+                                        .label(format!("Update All ({n})"))
+                                        .on_click(cx.listener(move |this, _, window, cx| this.update_deps(outdated.clone(), window, cx))),
+                                )
+                            })
+                            .when(!mine.is_empty(), |el| {
+                                el.child(
+                                    Button::new("wl-check")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(Lucide::RefreshCw)
+                                        .loading(busy)
+                                        .tooltip(if ready {
+                                            "Check for newer versions"
+                                        } else {
+                                            "Check for newer versions (downloads the package lists once, about 20 MB)"
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| this.explorer_refresh(cx))),
+                                )
+                            }),
+                    ),
+                );
                 if mine.is_empty() {
                     list = list.child(div().px_3().pb_2().text_xs().text_color(theme.muted_foreground).child(if has_toml {
                         format!("{manifest} has no dependencies yet.")
@@ -456,7 +540,32 @@ impl Workspace {
                         "dev-dependencies" => " · dev",
                         _ => "",
                     };
-                    list = list.child(self.package_row(("wl-dep", i), &d.id, d.spec.clone(), format!("{}{group}", d.alias), cx));
+                    let row = self.package_row(("wl-dep", i), &d.id, d.spec.clone(), format!("{}{group}", d.alias), cx);
+                    match self.dep_update(d) {
+                        Some((spec, breaking)) => {
+                            let shown = spec.trim_start_matches(['^', '~', '=']).to_string();
+                            let dep = d.clone();
+                            list = list.child(
+                                h_flex().pr_2().child(div().flex_1().min_w_0().child(row)).child(
+                                    Button::new(("wl-upd", i))
+                                        .xsmall()
+                                        .when(breaking, |b| b.warning())
+                                        .when(!breaking, |b| b.outline())
+                                        .icon(Lucide::ArrowUp)
+                                        .label(shown.clone())
+                                        .tooltip(if breaking {
+                                            format!("Update to {shown}: a new major version, which may change how it works")
+                                        } else {
+                                            format!("Update to {shown}")
+                                        })
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.update_deps(vec![(dep.clone(), spec.clone())], window, cx)
+                                        })),
+                                ),
+                            );
+                        }
+                        None => list = list.child(row),
+                    }
                 }
             }
             if use_pesde {
@@ -492,6 +601,14 @@ impl Workspace {
                                 .label("pesde")
                                 .selected(use_pesde)
                                 .on_click(cx.listener(|this, _, window, cx| this.set_pkg_source(true, window, cx))),
+                        )
+                        .child(
+                            Button::new("wl-explorer")
+                                .ghost()
+                                .xsmall()
+                                .icon(Lucide::PackageSearch)
+                                .tooltip("Package Explorer: every Wally and pesde package")
+                                .on_click(cx.listener(|this, _, window, cx| this.open_package_explorer(window, cx))),
                         )
                         .child(
                             Button::new("wl-install")

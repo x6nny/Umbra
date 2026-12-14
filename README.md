@@ -1,5 +1,5 @@
 # Umbra 
-![Umbra](assets/Umbra%20Icon.png)
+![Umbra]()
 ![](docs/screenshot.png)
 
 ## Build and run (Windows)

@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn themes_parse() {
-        assert_eq!(crate::themes::presets().len(), 16);
+        assert_eq!(crate::themes::presets().len(), 50);
         for t in crate::themes::presets() {
             let v = crate::themes::to_gpui(t);
             serde_json::from_value::<gpui_kit::component::ThemeConfig>(v).expect(&t.name);

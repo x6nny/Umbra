@@ -1,6 +1,7 @@
 //! Umbra's theme model, ported from the Electron app's themes.js: a theme is a small set of
 //! named UI and syntax colors (plus bold / italic styles), turned into a GPUI Kit theme when
-//! it is applied. Built-in presets come from `themes/umbra-presets.json`; custom themes made
+//! it is applied. Built-in presets come from `themes/umbra-presets.json` and
+//! `themes/gpui-kit-presets.json` (the gpui-kit.com themes); custom themes made
 //! in the Theme Editor (or imported from VS Code) are saved in `custom-themes.json` in the
 //! data folder.
 
@@ -13,6 +14,27 @@ use crate::settings::data_dir;
 
 /// The 16 built-in themes (exported from the Electron app by tools/export-presets.js).
 const PRESETS: &str = include_str!("../themes/umbra-presets.json");
+/// The GPUI Kit themes from gpui-kit.com that Umbra didn't already have
+/// (converted by tools/convert-gpui-kit-themes.py).
+const GPUI_KIT_PRESETS: &str = include_str!("../themes/gpui-kit-presets.json");
+
+/// Where a theme comes from, for grouping the theme menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Umbra,
+    GpuiKit,
+    Custom,
+}
+
+impl Group {
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Umbra => "Umbra",
+            Group::GpuiKit => "GPUI Kit",
+            Group::Custom => "Custom",
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct UTheme {
@@ -478,12 +500,34 @@ pub fn import_vscode(json: &Value, fallback_name: &str) -> UTheme {
 // ---------------------------------------------------------------------------------------------
 // Built-in and custom themes
 
+fn parse_presets(json: &str) -> Vec<UTheme> {
+    let v: Value = serde_json::from_str(json).expect("preset JSON");
+    serde_json::from_value::<Vec<UTheme>>(v["themes"].clone()).expect("presets").into_iter().map(complete).collect()
+}
+
+/// Every built-in theme: Umbra's own first, then the GPUI Kit ones.
 pub fn presets() -> &'static [UTheme] {
     static P: std::sync::LazyLock<Vec<UTheme>> = std::sync::LazyLock::new(|| {
-        let v: Value = serde_json::from_str(PRESETS).expect("umbra-presets.json");
-        serde_json::from_value::<Vec<UTheme>>(v["themes"].clone()).expect("presets").into_iter().map(complete).collect()
+        let mut v = parse_presets(PRESETS);
+        v.extend(parse_presets(GPUI_KIT_PRESETS));
+        v
     });
     &P
+}
+
+/// How many of `presets()` are Umbra's own.
+fn umbra_count() -> usize {
+    static N: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| parse_presets(PRESETS).len());
+    *N
+}
+
+/// Which group a theme name belongs to, by where `names()` lists it.
+pub fn group(name: &str) -> Group {
+    match presets().iter().position(|t| t.name == name) {
+        Some(i) if i < umbra_count() => Group::Umbra,
+        Some(_) => Group::GpuiKit,
+        None => Group::Custom,
+    }
 }
 
 static CUSTOM: Mutex<Option<Vec<UTheme>>> = Mutex::new(None);
@@ -585,6 +629,30 @@ mod tests {
                 }
             }
             assert_eq!(n["umbra"], o["umbra"]);
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn gpui_kit_presets() {
+        let all = presets();
+        assert_eq!(all.len(), 16 + 34);
+        // Names are unique and none repeats one of Umbra's own.
+        let mut names: Vec<&str> = all.iter().map(|t| t.name.as_str()).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), all.len());
+        assert_eq!(group("Umbra"), Group::Umbra);
+        assert_eq!(group("Tokyo Night"), Group::Umbra);
+        assert_eq!(group("Tokyo Moon"), Group::GpuiKit);
+        assert_eq!(group("Catppuccin Latte"), Group::GpuiKit);
+        let t = get("Everforest Light").unwrap();
+        assert!(!t.is_dark());
+        assert_eq!(t.ui("editor"), "#FEFCEE");
+        assert_eq!(t.styles.get("comment").map(String::as_str), Some("italic"));
+        for t in all {
+            for (k, v) in t.ui.iter().chain(t.syntax.iter()) {
+                assert!(parse_hex(v).is_some(), "{} {k} = {v}", t.name);
+            }
         }
     }
 

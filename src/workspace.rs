@@ -2066,7 +2066,10 @@ impl Workspace {
         if !q.is_empty() {
             scored.sort_by(|a, b| b.0.cmp(&a.0));
         }
-        scored.truncate(50);
+        // Every theme stays listed (there are more than 50); other lists show the best 50.
+        if !matches!(self.palette.as_ref().map(|p| p.mode), Some(PaletteMode::Themes)) {
+            scored.truncate(50);
+        }
         if let Some(p) = &mut self.palette {
             p.results = scored.into_iter().map(|(_, a, b, i)| (a, b, i)).collect();
             p.selected = p.selected.min(p.results.len().saturating_sub(1));
@@ -3374,7 +3377,16 @@ impl Workspace {
                     .child(h_flex().justify_between().text_sm().child("Color theme").child(
                         Button::new("theme-pick").outline().xsmall().label(current.clone()).dropdown_menu(move |menu: PopupMenu, _, _| {
                             let mut m = menu.scrollable(true).max_h(px(420.));
+                            let mut last = None;
                             for name in &themes {
+                                let g = crate::themes::group(name);
+                                if last != Some(g) {
+                                    if last.is_some() {
+                                        m = m.separator();
+                                    }
+                                    m = m.label(g.label());
+                                    last = Some(g);
+                                }
                                 let view = view.clone();
                                 let n = name.clone();
                                 m = m.item(PopupMenuItem::new(name.clone()).checked(name.as_ref() == current).on_click(move |_, _, cx| {

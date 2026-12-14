@@ -1,6 +1,6 @@
 # Umbra 
-<img src="https://your-image-url.png" alt="" width="300">
-![](docs/screenshot.png)
+<p align="center"><img src="https://github.com/x6nny/Umbra/blob/main/assets/Umbra%20Icon.png" alt="" width="300"></p>
+<p align="center"><img src="https://github.com/x6nny/Umbra/blob/main/docs/screenshot.png" alt="" width="1048"></p>
 
 ## Build and run (Windows)
 

@@ -28,7 +28,7 @@ It replaces the earlier Inno Setup installer: an Inno install updates in place, 
 Installed apps becomes this one.
 
 Installed copies update themselves: Umbra checks the GitHub releases of the update repository
-(Settings → Updates; `x6nny/UmbraRust` by default) on start and every 6 hours. To ship an update,
+(Settings → Updates; `x6nny/Umbra` by default) on start and every 6 hours. To ship an update,
 raise `version` in `Cargo.toml`, run `Build Installer.bat`, and attach the new
 `Umbra-GPUI-Setup-x.y.z.exe` to a release tagged `vx.y.z`. Umbra downloads it, checks it against
 GitHub's SHA-256 digest, and restarts into the new version. You can skip a version, and copies
